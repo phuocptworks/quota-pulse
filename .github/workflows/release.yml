@@ -20,12 +20,17 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get install -y \
             build-essential \
             pkg-config \
             desktop-file-utils \
+            libdbus-1-dev \
+            libssl-dev \
+            libxdo-dev \
             libgtk-3-dev \
             libwebkit2gtk-4.1-dev \
+            libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev \
             libayatana-appindicator3-dev \
             librsvg2-dev
 
@@ -44,9 +49,12 @@ jobs:
       - name: Run Rust unit tests
         run: cargo test --locked --no-default-features
 
-      - name: Build .deb package
+      - name: Build release binary
+        run: cargo build --locked --release --features desktop,tauri/custom-protocol
+
+      - name: Package .deb
         run: |
-          ./packaging/deb.sh
+          ./packaging/deb.sh target/release/quota-pulse
           ls -lh target/package/*.deb
           (cd target/package && sha256sum *.deb > SHA256SUMS.txt)
           cat target/package/SHA256SUMS.txt
