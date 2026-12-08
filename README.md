@@ -39,7 +39,7 @@ Tracks **Codex**, **Claude**, and **Antigravity** side by side with the Ubuntu D
 | **Claude** | Reads local OAuth access token from `~/.claude/.credentials.json` (or `$CLAUDE_CONFIG_DIR`) and calls `https://api.anthropic.com/api/oauth/usage` | Local session JSONL & `subagents/` under `~/.claude/projects/` |
 | **Antigravity** | Runs official CLI `agy -p "/usage" --output-format json` only | Local trajectory/brain logs under `~/.gemini/antigravity/brain` and `~/.config/orca/agy-sessions/*/brain` |
 
-- **Data access & privacy:** Quota Pulse runs locally and has no account, cloud backend, analytics, or usage telemetry of its own. For Claude, sign in once with Claude Code (`claude`); Quota Pulse reuses the local credentials maintained by the CLI (`~/.claude/.credentials.json`, or `$CLAUDE_CONFIG_DIR` when set) in memory only to query subscription limits (`https://api.anthropic.com/api/oauth/usage`) and never logs, caches, or uploads credentials. Background `--watch` mode prints nothing to stdout/systemd journal on success.
+- **Data access & privacy:** Quota Pulse runs locally and has no account, cloud backend, analytics, or usage telemetry of its own. For Claude, sign in once with Claude Code (`claude`); Quota Pulse reuses the local credentials maintained by the CLI (`~/.claude/.credentials.json`, or `$CLAUDE_CONFIG_DIR` when set) in memory only to query subscription limits (`https://api.anthropic.com/api/oauth/usage`, sending `User-Agent: claude-code/2.1.69` because the endpoint returns HTTP 429 for other agents) and never logs, caches, or uploads credentials. Background `--watch` mode prints nothing to stdout/systemd journal on success.
 - **Antigravity boundary:** Uses only the official `agy` CLI (`AGY_CLI_DISABLE_AUTO_UPDATE=true agy -p "/usage" --output-format json`), works even when the Antigravity desktop app is closed or minimized, never reads Google OAuth tokens, never calls Google cloud endpoints directly, and never attaches CDP debuggers. See [docs/antigravity-cli.md](docs/antigravity-cli.md).
 - **Honest missing states:** `No data` means no valid sample was observed — never coerced to `0%`, and stale snapshots (older than `refreshIntervalSec * 2 + 60` seconds) are never shown as fresh.
 - **Known limits:**
@@ -114,4 +114,4 @@ quota-pulse report            # Print 7-day local usage report
   - Agent Activity Feed tail-reading, `(len, mtime)` caching, and subagent grouping inspired by [zioder/TaskbarQuota](https://github.com/zioder/TaskbarQuota) (MIT).
   - Usage report layout inspired by `aqua5230/usage` (AGPL-3.0).
   - Official `agy -p "/usage" --output-format json` probe pattern inspired by `agy-dart`.
-  - Original desktop quota widget concept inspired by `OpenQuota`.
+  - Original desktop quota monitor concept inspired by `OpenQuota`.
