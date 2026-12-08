@@ -1,0 +1,178 @@
+/* Industrial Precision · GNOME Shell Dock Extension (3 Themes: Obsidian, Warm, Paper) */
+
+.quota-pulse-dock-widget {
+    border-radius: 10px;
+    padding: 4px 10px;
+    spacing: 10px;
+    font-family: "JetBrains Mono", "Ubuntu Mono", monospace;
+}
+
+/* Theme: Obsidian (default) */
+.qw-theme-obsidian {
+    background-color: rgba(12, 12, 14, 0.96);
+    border: 1px solid #27272a;
+    color: #f4f4f5;
+}
+.qw-theme-obsidian:hover,
+.qw-theme-obsidian:focus {
+    border-color: #52525b;
+}
+.qw-theme-obsidian .qw-muted { color: #8c8c96; }
+.qw-theme-obsidian .qw-key   { color: #d4d4d8; }
+.qw-theme-obsidian .qw-sep   { background-color: #27272a; }
+.qw-theme-obsidian .qw-mark  { border-left: 2px solid #e4e4e7; color: #a1a1aa; }
+.qw-theme-obsidian .qw-mark-hot { border-left: 2px solid #f97316; color: #fafafa; }
+
+/* Theme: Warm (Alabaster Dark) */
+.qw-theme-warm {
+    background-color: rgba(25, 23, 22, 0.96);
+    border: 1px solid #352f2b;
+    color: #f5efe6;
+}
+.qw-theme-warm:hover,
+.qw-theme-warm:focus {
+    border-color: #5c524b;
+}
+.qw-theme-warm .qw-muted { color: #a89f96; }
+.qw-theme-warm .qw-key   { color: #e7ddd1; }
+.qw-theme-warm .qw-sep   { background-color: #352f2b; }
+.qw-theme-warm .qw-mark  { border-left: 2px solid #d6ccc2; color: #b8aea4; }
+.qw-theme-warm .qw-mark-hot { border-left: 2px solid #d97757; color: #f5efe6; }
+
+/* Theme: Paper (Swiss Light) */
+.qw-theme-paper {
+    background-color: rgba(250, 250, 250, 0.97);
+    border: 1px solid #d4d4d8;
+    color: #09090b;
+}
+.qw-theme-paper:hover,
+.qw-theme-paper:focus {
+    border-color: #71717a;
+}
+.qw-theme-paper .qw-muted { color: #52525b; }
+.qw-theme-paper .qw-key   { color: #27272a; }
+.qw-theme-paper .qw-sep   { background-color: #d4d4d8; }
+.qw-theme-paper .qw-mark  { border-left: 2px solid #27272a; color: #52525b; }
+.qw-theme-paper .qw-mark-hot { border-left: 2px solid #ea580c; color: #09090b; }
+
+.quota-pulse-dock-dragging {
+    border-color: #f97316;
+}
+
+.qw-unit {
+    spacing: 8px;
+}
+
+.qw-mark {
+    padding-left: 5px;
+    font-size: 9px;
+    font-weight: bold;
+}
+
+.qw-mark-wide {
+    font-size: 10.5px;
+}
+
+.qw-rows {
+    spacing: 3px;
+}
+
+.qw-limit-row {
+    spacing: 5px;
+}
+
+.qw-key {
+    font-size: 10px;
+}
+
+.qw-key-wide {
+    font-size: 10px;
+}
+
+.qw-track {
+    height: 8px;
+    min-width: 24px;
+}
+
+.qw-pct {
+    font-size: 10px;
+    font-weight: bold;
+    min-width: 28px;
+    text-align: right;
+}
+
+.qw-pct-warn {
+    color: #f97316;
+}
+
+.qw-pct-crit {
+    color: #ef4444;
+}
+
+.qw-sep {
+    width: 1px;
+    margin: 4px 0;
+}
+
+.qw-pager {
+    padding: 0 4px;
+    font-size: 9px;
+    font-weight: bold;
+}
+
+.qw-act-box {
+    spacing: 7px;
+}
+
+.qw-act-badge {
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background-color: rgba(255, 255, 255, 0.06);
+    font-size: 12px;
+    font-weight: bold;
+    text-align: center;
+    padding-top: 2px;
+}
+
+.qw-theme-paper .qw-act-badge {
+    border-color: rgba(9, 9, 11, 0.16);
+    background-color: rgba(9, 9, 11, 0.05);
+}
+
+.qw-p-codex { color: #10a37f; }
+.qw-p-claude { color: #de7356; }
+.qw-p-antigravity { color: #4285f4; }
+
+.qw-st-working { border-color: #38bdf8; }
+.qw-st-cold_risk { border-color: #f97316; }
+.qw-st-completed { border-color: #22c55e; }
+
+.qw-act-lines {
+    spacing: 2px;
+}
+
+.qw-act-top {
+    font-size: 10.5px;
+    font-weight: bold;
+}
+
+.qw-act-bot {
+    font-size: 9.5px;
+}
+
+.qw-live-text {
+    color: #38bdf8;
+}
+
+.qw-warn-text {
+    color: #f97316;
+}
+
+.quota-pulse-collapsed {
+    padding: 0;
+    border: 0;
+    border-radius: 2px;
+    background-color: #71717a;
+}

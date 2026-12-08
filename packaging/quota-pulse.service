@@ -1,0 +1,9 @@
+[Unit]
+Description=Quota Pulse snapshot
+PartOf=graphical-session.target
+[Service]
+ExecStart=/usr/bin/quota-pulse --watch
+Restart=on-failure
+RestartSec=30
+[Install]
+WantedBy=graphical-session.target

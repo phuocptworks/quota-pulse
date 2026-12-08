@@ -1,0 +1,229 @@
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    io::{Read, Seek, SeekFrom},
+    path::Path,
+};
+mod quota;
+mod sessions;
+pub use quota::{quota_rates, quota_rates_with_max_age};
+pub use sessions::{
+    apply_session_settings, collect_recent_sessions_for_home, match_live_provider, recent_sessions,
+    RecentSession,
+};
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
+pub struct TempMetrics {
+    pub cache_hit_percent: Option<f64>,
+    pub idle_seconds: Option<u64>,
+    pub cold_risk: Option<bool>,
+    pub tokens_per_turn: Option<u64>,
+    pub tokens_per_hour: Option<f64>,
+    pub context_percent: Option<f64>,
+    pub observed_at: Option<String>,
+    pub sample_seconds: Option<u64>,
+    pub quota_burn_per_hour: BTreeMap<String, f64>,
+    pub quota_sample_seconds: Option<u64>,
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Activity {
+    pub last_event_at: Option<String>,
+    pub age_seconds: Option<u64>,
+    pub temp: Option<String>,
+    pub source: Option<String>,
+    pub context_tokens: Option<u64>,
+    #[serde(default)]
+    pub temp_metrics: TempMetrics,
+}
+#[derive(Clone)]
+struct Event {
+    at: DateTime<Utc>,
+    input: u64,
+    cached: Option<u64>,
+    output: u64,
+    capacity: Option<u64>,
+    key: Option<String>,
+}
+fn event(provider: &str, v: &serde_json::Value) -> Option<Event> {
+    let at = DateTime::parse_from_rfc3339(
+        v.get("timestamp")
+            .or_else(|| v.get("created_at"))?
+            .as_str()?,
+    )
+    .ok()?
+    .with_timezone(&Utc);
+    let (u, capacity) = match provider {
+        "codex" if v["type"] == "event_msg" && v["payload"]["type"] == "token_count" => (
+            &v["payload"]["info"]["last_token_usage"],
+            v["payload"]["info"]["model_context_window"].as_u64(),
+        ),
+        "claude" if v["type"] == "assistant" => (&v["message"]["usage"], None),
+        "antigravity" if v["type"] == "PLANNER_RESPONSE" => (v, None),
+        _ => return None,
+    };
+    let input = u["input_tokens"].as_u64()?;
+    let output = u["output_tokens"].as_u64()?;
+    let cached = u[match provider {
+        "codex" => "cached_input_tokens",
+        "claude" => "cache_read_input_tokens",
+        _ => "cache_read_tokens",
+    }]
+    .as_u64();
+    let input = if provider == "codex" {
+        input
+    } else {
+        input
+            .checked_add(cached?)?
+            .checked_add(if provider == "claude" {
+                u["cache_creation_input_tokens"].as_u64()?
+            } else {
+                0
+            })?
+    };
+    if cached.is_some_and(|c| c > input) {
+        return None;
+    }
+    let key = if provider == "claude" {
+        v["message"]["id"].as_str().map(str::to_owned)
+    } else if provider == "codex" {
+        v["payload"]["info"]["total_token_usage"]
+            .as_object()
+            .map(|_| v["payload"]["info"]["total_token_usage"].to_string())
+    } else {
+        v["step_index"].as_u64().map(|s| s.to_string())
+    };
+    Some(Event {
+        at,
+        input,
+        cached,
+        output,
+        capacity,
+        key,
+    })
+}
+pub fn read_log(provider: &str, path: &Path, now: DateTime<Utc>) -> Activity {
+    let mut events = Vec::new();
+    if let Ok(mut f) = std::fs::File::open(path) {
+        let length = f.metadata().map(|m| m.len()).unwrap_or(0);
+        let start = length.saturating_sub(1024 * 1024);
+        if f.seek(SeekFrom::Start(start)).is_err() {
+            return Activity::default();
+        }
+        let mut bytes = Vec::new();
+        if f.take(1024 * 1024).read_to_end(&mut bytes).is_err() {
+            return Activity::default();
+        }
+        let mut seen = std::collections::HashSet::new();
+        for line in bytes.split(|b| *b == b'\n').rev() {
+            if let Ok(v) = serde_json::from_slice(line) {
+                if let Some(e) = event(provider, &v) {
+                    if e.at <= now && e.key.as_ref().is_none_or(|key| seen.insert(key.clone())) {
+                        events.push(e);
+                    }
+                }
+            }
+        }
+    }
+    events.reverse();
+    events.sort_by_key(|e| e.at);
+    let Some(last) = events.last() else {
+        return Activity::default();
+    };
+    let idle = (now - last.at).num_seconds() as u64;
+    let recent: Vec<_> = events
+        .iter()
+        .filter(|e| (now - e.at).num_seconds() <= 3600)
+        .collect();
+    let span = recent
+        .first()
+        .zip(recent.last())
+        .map(|(a, b)| (b.at - a.at).num_seconds())
+        .filter(|s| *s > 0);
+    let rate = span.and_then(|s| {
+        recent
+            .iter()
+            .skip(1)
+            .try_fold(0u64, |n, e| n.checked_add(e.input)?.checked_add(e.output))
+            .map(|n| n as f64 * 3600.0 / s as f64)
+    });
+    Activity {
+        last_event_at: Some(last.at.to_rfc3339()),
+        age_seconds: Some(idle),
+        temp: None,
+        source: Some(format!("{provider}: typed accounting events local")),
+        context_tokens: Some(last.input),
+        temp_metrics: TempMetrics {
+            cache_hit_percent: last
+                .cached
+                .filter(|_| last.input > 0)
+                .map(|c| c as f64 * 100.0 / last.input as f64),
+            idle_seconds: Some(idle),
+            cold_risk: Some(now - last.at > chrono::Duration::seconds(300)),
+            tokens_per_turn: last.input.checked_add(last.output),
+            tokens_per_hour: rate,
+            context_percent: last
+                .capacity
+                .filter(|c| *c > 0 && last.input <= *c)
+                .map(|c| last.input as f64 * 100.0 / c as f64),
+            observed_at: Some(last.at.to_rfc3339()),
+            sample_seconds: span.map(|s| s as u64),
+            quota_burn_per_hour: BTreeMap::new(),
+            quota_sample_seconds: None,
+        },
+    }
+}
+pub fn read(provider: &str) -> Activity {
+    let home = crate::home();
+    let roots: Vec<std::path::PathBuf> = match provider {
+        "codex" => vec![std::env::var_os("CODEX_HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| home.join(".codex"))
+            .join("sessions")],
+        "claude" => vec![std::env::var_os("CLAUDE_CONFIG_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| home.join(".claude"))
+            .join("projects")],
+        "antigravity" => sessions::antigravity_roots(&home),
+        _ => return Activity::default(),
+    };
+    let mut latest: Option<(std::time::SystemTime, std::path::PathBuf)> = None;
+    for path in roots {
+        if !path.exists() {
+            continue;
+        }
+        let entries: Vec<_> = walkdir::WalkDir::new(path)
+            .max_depth(8)
+            .into_iter()
+            .take(20001)
+            .collect();
+        if entries.len() > 20000 {
+            continue;
+        }
+        let candidate = entries
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|e| {
+                e.file_type().is_file()
+                    && e.path().extension().is_some_and(|s| s == "jsonl")
+                    && (provider != "antigravity" || e.file_name() == "transcript.jsonl")
+            })
+            .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.into_path())))
+            .max_by_key(|(t, _)| *t);
+        if let Some(c) = candidate {
+            if latest.as_ref().is_none_or(|prev| c.0 > prev.0) {
+                latest = Some(c);
+            }
+        }
+    }
+    let mut act = latest
+        .map(|(_, p)| read_log(provider, &p, Utc::now()))
+        .unwrap_or_default();
+    if let Some(idle) = act.temp_metrics.idle_seconds {
+        let cold_secs = crate::read_settings().cold_risk_minutes * 60;
+        act.temp_metrics.cold_risk = Some(idle > cold_secs);
+    }
+    act
+}

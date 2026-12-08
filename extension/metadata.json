@@ -1,0 +1,11 @@
+{
+  "uuid": "quota-pulse@local",
+  "name": "Quota Pulse",
+  "description": "AI coding quota and agent activity dock widget (Codex, Claude, Antigravity)",
+  "shell-version": [
+    "46",
+    "47",
+    "48",
+    "49"
+  ]
+}

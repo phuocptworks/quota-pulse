@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Quota Pulse
+Comment=Monitor Codex, Claude, and Antigravity quota and activity
+Exec=/usr/bin/quota-pulse --show-popup
+Icon=quota-pulse
+Terminal=false
+Categories=Utility;

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Quota Pulse",
+  "version": "0.1.0",
+  "identifier": "local.quota.pulse",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{
+      "title": "Quota Pulse",
+      "width": 400,
+      "height": 680,
+      "minWidth": 360,
+      "maxWidth": 540,
+      "minHeight": 460,
+      "maxHeight": 920,
+      "resizable": true
+    }],
+    "security": {"csp":"default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"}
+  },
+  "bundle": {"active":false}
+}

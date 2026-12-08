@@ -1,0 +1,769 @@
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    io::{Read, Seek, SeekFrom},
+    path::{Path, PathBuf},
+    sync::{Mutex, OnceLock},
+    time::UNIX_EPOCH,
+};
+
+const MAX_RECENT_SESSIONS: usize = 10;
+const MAX_CANDIDATES_PER_PROVIDER: usize = 20;
+const RECENT_WINDOW_SECS: u64 = 6 * 3600;
+const BUSY_WINDOW_SECS: u64 = 30;
+const COLD_RISK_SECS: u64 = 300;
+const TAIL_BYTES: u64 = 131_072;
+const HEAD_BYTES: usize = 8192;
+const MAX_PREVIEW_CHARS: usize = 72;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RecentSession {
+    pub id: String,
+    pub provider: String,
+    pub title: String,
+    pub model: Option<String>,
+    pub status: String,
+    pub step: String,
+    pub idle_seconds: u64,
+    pub updated_at: String,
+    pub cache_hit_percent: Option<f64>,
+    pub cold_risk: bool,
+    pub subagent_count: usize,
+    pub prompt_preview: Option<String>,
+    pub host: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+struct ParsedSession {
+    session_id: String,
+    parent_id: Option<String>,
+    is_subagent: bool,
+    title: Option<String>,
+    project: Option<String>,
+    model: Option<String>,
+    prompt: Option<String>,
+    last_event_at: Option<DateTime<Utc>>,
+    cache_hit_percent: Option<f64>,
+    host: Option<String>,
+}
+
+#[derive(Clone)]
+struct CachedEntry {
+    len: u64,
+    mtime_ms: u128,
+    parsed: ParsedSession,
+}
+
+#[derive(Default)]
+struct ThreadIndexCache {
+    len: u64,
+    mtime_ms: u128,
+    names: HashMap<String, String>,
+}
+
+static PARSE_CACHE: OnceLock<Mutex<HashMap<PathBuf, CachedEntry>>> = OnceLock::new();
+static CODEX_INDEX_CACHE: OnceLock<Mutex<ThreadIndexCache>> = OnceLock::new();
+
+fn mtime_ms(meta: &fs::Metadata) -> u128 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
+}
+
+fn codex_thread_names(home: &Path) -> HashMap<String, String> {
+    let base = std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".codex"));
+    let index_path = base.join("session_index.jsonl");
+    let Ok(meta) = fs::metadata(&index_path) else {
+        return HashMap::new();
+    };
+    let len = meta.len();
+    let mt = mtime_ms(&meta);
+
+    let cache = CODEX_INDEX_CACHE.get_or_init(|| Mutex::new(ThreadIndexCache::default()));
+    if let Ok(guard) = cache.lock() {
+        if guard.len == len && guard.mtime_ms == mt && !guard.names.is_empty() {
+            return guard.names.clone();
+        }
+    }
+
+    let mut names = HashMap::new();
+    if let Ok(content) = fs::read_to_string(&index_path) {
+        for line in content.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
+                if let (Some(id), Some(name)) = (
+                    v.get("id").and_then(|x| x.as_str()),
+                    v.get("thread_name").and_then(|x| x.as_str()),
+                ) {
+                    let clean = clean_one_line(name, 64);
+                    if !id.is_empty() && !clean.is_empty() {
+                        names.insert(id.to_owned(), clean);
+                    }
+                }
+            }
+        }
+    }
+    if let Ok(mut guard) = cache.lock() {
+        guard.len = len;
+        guard.mtime_ms = mt;
+        guard.names = names.clone();
+    }
+    names
+}
+
+fn clean_one_line(raw: &str, max_chars: usize) -> String {
+    let mut s = raw.trim();
+    // Strip common XML wrapper tags like <USER_REQUEST>...</USER_REQUEST>
+    if let Some(idx) = s.find("<USER_REQUEST>") {
+        let after = &s[idx + "<USER_REQUEST>".len()..];
+        s = after.split("</USER_REQUEST>").next().unwrap_or(after).trim();
+    }
+    let mut out = String::new();
+    let mut prev_ws = false;
+    let mut in_tag = false;
+    for ch in s.chars() {
+        if ch == '<' {
+            in_tag = true;
+            continue;
+        }
+        if in_tag {
+            if ch == '>' {
+                in_tag = false;
+            }
+            continue;
+        }
+        if ch.is_control() || ch.is_whitespace() {
+            if !prev_ws && !out.is_empty() {
+                out.push(' ');
+                prev_ws = true;
+            }
+        } else {
+            out.push(ch);
+            prev_ws = false;
+        }
+        if out.chars().count() >= max_chars {
+            break;
+        }
+    }
+    let trimmed = out.trim().to_owned();
+    if trimmed.chars().count() >= max_chars && s.chars().count() > max_chars {
+        let cut: String = trimmed.chars().take(max_chars.saturating_sub(1)).collect();
+        format!("{}…", cut.trim_end())
+    } else {
+        trimmed
+    }
+}
+
+fn basename_of(path_str: &str) -> Option<String> {
+    let p = Path::new(path_str.trim());
+    let name = p.file_name()?.to_str()?.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+fn extract_claude_user_text(msg: &serde_json::Value) -> Option<String> {
+    let content = msg.get("content")?;
+    if let Some(s) = content.as_str() {
+        let cleaned = clean_one_line(s, MAX_PREVIEW_CHARS);
+        return (!cleaned.is_empty()).then_some(cleaned);
+    }
+    if let Some(arr) = content.as_array() {
+        for item in arr {
+            if item.get("type").and_then(|t| t.as_str()) == Some("text") {
+                if let Some(text) = item.get("text").and_then(|t| t.as_str()) {
+                    let cleaned = clean_one_line(text, MAX_PREVIEW_CHARS);
+                    if !cleaned.is_empty() {
+                        return Some(cleaned);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn extract_codex_user_text(payload: &serde_json::Value) -> Option<String> {
+    if let Some(msg) = payload.get("message").and_then(|m| m.as_str()) {
+        let cleaned = clean_one_line(msg, MAX_PREVIEW_CHARS);
+        if !cleaned.is_empty() {
+            return Some(cleaned);
+        }
+    }
+    if let Some(arr) = payload.get("content").and_then(|c| c.as_array()) {
+        for item in arr {
+            if let Some(text) = item.get("text").and_then(|t| t.as_str()) {
+                let cleaned = clean_one_line(text, MAX_PREVIEW_CHARS);
+                if !cleaned.is_empty() {
+                    return Some(cleaned);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn parse_ts(v: &serde_json::Value) -> Option<DateTime<Utc>> {
+    let raw = v
+        .get("timestamp")
+        .or_else(|| v.get("created_at"))
+        .and_then(|x| x.as_str())?;
+    DateTime::parse_from_rfc3339(raw)
+        .ok()
+        .map(|dt| dt.with_timezone(&Utc))
+}
+
+fn read_head_and_tail(path: &Path) -> Option<(Vec<u8>, Vec<u8>)> {
+    let mut f = fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    if len == 0 {
+        return None;
+    }
+    let mut head = Vec::new();
+    let head_len = (len as usize).min(HEAD_BYTES);
+    head.resize(head_len, 0);
+    f.read_exact(&mut head).ok()?;
+
+    if len <= TAIL_BYTES {
+        let mut tail = Vec::new();
+        f.seek(SeekFrom::Start(0)).ok()?;
+        f.read_to_end(&mut tail).ok()?;
+        return Some((head, tail));
+    }
+
+    f.seek(SeekFrom::Start(len - TAIL_BYTES)).ok()?;
+    let mut tail = Vec::new();
+    f.take(TAIL_BYTES).read_to_end(&mut tail).ok()?;
+    Some((head, tail))
+}
+
+fn parse_session_file(provider: &str, path: &Path) -> Option<ParsedSession> {
+    let (head, tail) = read_head_and_tail(path)?;
+    let fallback_id = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("session")
+        .to_owned();
+
+    let mut session_id = fallback_id.clone();
+    let mut parent_id: Option<String> = None;
+    let mut is_subagent = path
+        .components()
+        .any(|c| c.as_os_str().to_str() == Some("subagents"));
+    let mut title: Option<String> = None;
+    let mut project: Option<String> = None;
+    let mut model: Option<String> = None;
+    let mut prompt: Option<String> = None;
+    let mut last_event_at: Option<DateTime<Utc>> = None;
+    let mut cache_hit_percent: Option<f64> = None;
+    let mut host: Option<String> = None;
+
+    if provider == "antigravity" {
+        // Conversation folder is 3 levels above .system_generated/logs/transcript.jsonl
+        if let Some(conv) = path
+            .parent()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+        {
+            session_id = conv.to_owned();
+        }
+        if path.to_string_lossy().contains("orca/agy-sessions") {
+            host = Some("Orca".to_owned());
+        }
+    }
+
+    // Parse head for session_meta (Codex) or early cwd
+    for line in head.split(|b| *b == b'\n').take(16) {
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(line) else {
+            continue;
+        };
+        if provider == "codex" && v.get("type").and_then(|t| t.as_str()) == Some("session_meta") {
+            let payload = &v["payload"];
+            if let Some(id) = payload.get("id").and_then(|x| x.as_str()) {
+                session_id = id.to_owned();
+            }
+            if let Some(cwd) = payload.get("cwd").and_then(|x| x.as_str()) {
+                project = basename_of(cwd);
+            }
+            if let Some(pid) = payload
+                .pointer("/source/subagent/thread_spawn/parent_thread_id")
+                .or_else(|| payload.get("parent_thread_id"))
+                .and_then(|x| x.as_str())
+            {
+                parent_id = Some(pid.to_owned());
+                is_subagent = true;
+            }
+        } else if provider == "claude" {
+            if let Some(sid) = v.get("sessionId").and_then(|x| x.as_str()) {
+                session_id = sid.to_owned();
+            }
+            if let Some(cwd) = v.get("cwd").and_then(|x| x.as_str()) {
+                project = basename_of(cwd);
+            }
+            if v.get("isSidechain").and_then(|x| x.as_bool()) == Some(true) {
+                is_subagent = true;
+            }
+        }
+    }
+
+    // Parse tail forward so latest values win
+    for line in tail.split(|b| *b == b'\n') {
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(line) else {
+            continue;
+        };
+        if let Some(ts) = parse_ts(&v) {
+            if last_event_at.is_none_or(|prev| ts > prev) {
+                last_event_at = Some(ts);
+            }
+        }
+
+        match provider {
+            "codex" => {
+                let kind = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
+                let payload = &v["payload"];
+                match kind {
+                    "turn_context" => {
+                        if let Some(m) = payload.get("model").and_then(|x| x.as_str()) {
+                            model = Some(m.to_owned());
+                        }
+                        if let Some(cwd) = payload.get("cwd").and_then(|x| x.as_str()) {
+                            project = basename_of(cwd).or(project);
+                        }
+                    }
+                    "event_msg" => {
+                        let sub = payload.get("type").and_then(|t| t.as_str()).unwrap_or("");
+                        if sub == "user_message" {
+                            if let Some(p) = extract_codex_user_text(payload) {
+                                prompt = Some(p);
+                            }
+                        } else if sub == "token_count" {
+                            let u = &payload["info"]["last_token_usage"];
+                            if let (Some(inp), Some(cached)) = (
+                                u.get("input_tokens").and_then(|x| x.as_u64()),
+                                u.get("cached_input_tokens").and_then(|x| x.as_u64()),
+                            ) {
+                                if inp > 0 && cached <= inp {
+                                    cache_hit_percent = Some(cached as f64 * 100.0 / inp as f64);
+                                }
+                            }
+                        }
+                    }
+                    "response_item" => {
+                        if payload.get("type").and_then(|t| t.as_str()) == Some("message")
+                            && payload.get("role").and_then(|r| r.as_str()) == Some("user")
+                        {
+                            if let Some(p) = extract_codex_user_text(payload) {
+                                prompt = Some(p);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            "claude" => {
+                let kind = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
+                if let Some(sid) = v.get("sessionId").and_then(|x| x.as_str()) {
+                    session_id = sid.to_owned();
+                }
+                if let Some(cwd) = v.get("cwd").and_then(|x| x.as_str()) {
+                    project = basename_of(cwd).or(project);
+                }
+                if v.get("isSidechain").and_then(|x| x.as_bool()) == Some(true) {
+                    is_subagent = true;
+                }
+                match kind {
+                    "ai-title" => {
+                        if let Some(t) = v.get("aiTitle").and_then(|x| x.as_str()) {
+                            let clean = clean_one_line(t, 64);
+                            if !clean.is_empty() {
+                                title = Some(clean);
+                            }
+                        }
+                    }
+                    "last-prompt" => {
+                        if let Some(p) = v.get("lastPrompt").and_then(|x| x.as_str()) {
+                            let clean = clean_one_line(p, MAX_PREVIEW_CHARS);
+                            if !clean.is_empty() {
+                                prompt = Some(clean);
+                            }
+                        }
+                    }
+                    "user" => {
+                        if v.get("toolUseResult").is_none() {
+                            if let Some(p) = extract_claude_user_text(&v["message"]) {
+                                prompt = Some(p);
+                            }
+                        }
+                    }
+                    "assistant" => {
+                        if let Some(m) = v
+                            .pointer("/message/model")
+                            .or_else(|| v.get("requestedModel"))
+                            .and_then(|x| x.as_str())
+                        {
+                            model = Some(m.to_owned());
+                        }
+                        let u = &v["message"]["usage"];
+                        if let (Some(inp), Some(cached), Some(created)) = (
+                            u.get("input_tokens").and_then(|x| x.as_u64()),
+                            u.get("cache_read_input_tokens").and_then(|x| x.as_u64()),
+                            u.get("cache_creation_input_tokens").and_then(|x| x.as_u64()),
+                        ) {
+                            let total_inp = inp.saturating_add(cached).saturating_add(created);
+                            if total_inp > 0 && cached <= total_inp {
+                                cache_hit_percent = Some(cached as f64 * 100.0 / total_inp as f64);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            "antigravity" => {
+                let kind = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
+                match kind {
+                    "USER_INPUT" => {
+                        if let Some(c) = v.get("content").and_then(|x| x.as_str()) {
+                            let clean = clean_one_line(c, MAX_PREVIEW_CHARS);
+                            if !clean.is_empty() {
+                                prompt = Some(clean);
+                            }
+                        }
+                    }
+                    "PLANNER_RESPONSE" => {
+                        if let Some(m) = v.get("model").and_then(|x| x.as_str()) {
+                            model = Some(m.to_owned());
+                        }
+                        if let (Some(inp), Some(cached)) = (
+                            v.get("input_tokens").and_then(|x| x.as_u64()),
+                            v.get("cache_read_tokens").and_then(|x| x.as_u64()),
+                        ) {
+                            let total_inp = inp.saturating_add(cached);
+                            if total_inp > 0 && cached <= total_inp {
+                                cache_hit_percent = Some(cached as f64 * 100.0 / total_inp as f64);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    Some(ParsedSession {
+        session_id,
+        parent_id,
+        is_subagent,
+        title,
+        project,
+        model,
+        prompt,
+        last_event_at,
+        cache_hit_percent,
+        host,
+    })
+}
+
+fn read_cached_session(provider: &str, path: &Path, meta: &fs::Metadata) -> Option<ParsedSession> {
+    let len = meta.len();
+    let mt = mtime_ms(meta);
+    let cache = PARSE_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(entry) = guard.get(path) {
+            if entry.len == len && entry.mtime_ms == mt {
+                return Some(entry.parsed.clone());
+            }
+        }
+    }
+    let parsed = parse_session_file(provider, path)?;
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() > 256 {
+            guard.clear();
+        }
+        guard.insert(
+            path.to_path_buf(),
+            CachedEntry {
+                len,
+                mtime_ms: mt,
+                parsed: parsed.clone(),
+            },
+        );
+    }
+    Some(parsed)
+}
+
+pub fn match_live_provider(comm: &str, cmdline: &[u8]) -> Option<&'static str> {
+    let comm_l = comm.trim().to_ascii_lowercase();
+    let argv0 = cmdline.split(|&b| b == 0).next().unwrap_or(&[]);
+    let argv0_str = String::from_utf8_lossy(argv0).to_ascii_lowercase();
+    let base = argv0_str.rsplit('/').next().unwrap_or("");
+    if comm_l == "codex" || base == "codex" {
+        return Some("codex");
+    }
+    if comm_l == "claude"
+        || comm_l == "claude-desktop"
+        || base == "claude"
+        || base == "claude-desktop"
+        || argv0_str.contains("/claude/versions/")
+    {
+        return Some("claude");
+    }
+    if comm_l == "antigravity" || comm_l == "agy" || base == "antigravity" || base == "agy" {
+        return Some("antigravity");
+    }
+    None
+}
+
+fn live_providers() -> HashSet<&'static str> {
+    use std::os::unix::fs::MetadataExt;
+    let mut live = HashSet::new();
+    let my_uid = fs::metadata("/proc/self").ok().map(|m| m.uid());
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return live;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str() else {
+            continue;
+        };
+        if !pid.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        if let Some(uid) = my_uid {
+            if entry.metadata().ok().map(|m| m.uid()) != Some(uid) {
+                continue;
+            }
+        }
+        let comm = fs::read_to_string(entry.path().join("comm")).unwrap_or_default();
+        let cmdline = fs::read(entry.path().join("cmdline")).unwrap_or_default();
+        if let Some(provider) = match_live_provider(&comm, &cmdline) {
+            live.insert(provider);
+        }
+    }
+    live
+}
+
+fn collect_recent_files(
+    roots: &[PathBuf],
+    only_transcript: bool,
+    cutoff_ms: u128,
+) -> Vec<(u128, PathBuf, fs::Metadata)> {
+    let mut found = Vec::new();
+    for root in roots {
+        if !root.exists() {
+            continue;
+        }
+        for entry in walkdir::WalkDir::new(root)
+            .max_depth(8)
+            .into_iter()
+            .take(20_000)
+            .filter_map(Result::ok)
+        {
+            if !entry.file_type().is_file() {
+                continue;
+            }
+            let p = entry.path();
+            if p.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                continue;
+            }
+            if only_transcript && entry.file_name() != "transcript.jsonl" {
+                continue;
+            }
+            if let Ok(meta) = entry.metadata() {
+                let mt = mtime_ms(&meta);
+                if mt >= cutoff_ms {
+                    found.push((mt, p.to_path_buf(), meta));
+                }
+            }
+        }
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.truncate(MAX_CANDIDATES_PER_PROVIDER);
+    found
+}
+
+pub fn antigravity_roots(home: &Path) -> Vec<PathBuf> {
+    let mut roots = vec![home.join(".gemini/antigravity/brain")];
+    let orca_dir = home.join(".config/orca/agy-sessions");
+    if let Ok(entries) = fs::read_dir(orca_dir) {
+        for entry in entries.flatten() {
+            let brain = entry.path().join("brain");
+            if brain.is_dir() {
+                roots.push(brain);
+            }
+        }
+    }
+    roots
+}
+
+pub fn collect_recent_sessions_for_home(
+    home: &Path,
+    now: DateTime<Utc>,
+    live: &HashSet<&'static str>,
+) -> Vec<RecentSession> {
+    let now_ms = now.timestamp_millis().max(0) as u128;
+    let cutoff_ms = now_ms.saturating_sub(RECENT_WINDOW_SECS as u128 * 1000);
+    let codex_names = codex_thread_names(home);
+
+    let codex_root = std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".codex"))
+        .join("sessions");
+    let claude_root = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".claude"))
+        .join("projects");
+    let anti_roots = antigravity_roots(home);
+
+    let sources: [(&str, Vec<PathBuf>, bool); 3] = [
+        ("codex", vec![codex_root], false),
+        ("claude", vec![claude_root], false),
+        ("antigravity", anti_roots, true),
+    ];
+
+    let mut raw_items: Vec<(String, ParsedSession, DateTime<Utc>)> = Vec::new();
+    for (provider, roots, only_transcript) in sources {
+        let files = collect_recent_files(&roots, only_transcript, cutoff_ms);
+        for (mt, path, meta) in files {
+            if let Some(parsed) = read_cached_session(provider, &path, &meta) {
+                let fallback_dt =
+                    DateTime::from_timestamp_millis(mt as i64).unwrap_or(now);
+                let updated = parsed.last_event_at.unwrap_or(fallback_dt);
+                raw_items.push((provider.to_owned(), parsed, updated));
+            }
+        }
+    }
+
+    // Group subagents into their parent sessions
+    let mut subagent_counts: HashMap<(String, String), usize> = HashMap::new();
+    let mut roots_only: Vec<(String, ParsedSession, DateTime<Utc>)> = Vec::new();
+    for (provider, parsed, updated) in raw_items {
+        if parsed.is_subagent {
+            let parent_key = parsed
+                .parent_id
+                .clone()
+                .unwrap_or_else(|| parsed.session_id.clone());
+            *subagent_counts.entry((provider, parent_key)).or_insert(0) += 1;
+        } else {
+            roots_only.push((provider, parsed, updated));
+        }
+    }
+
+    // Deduplicate by (provider, session_id) keeping the most recently updated entry
+    roots_only.sort_by(|a, b| b.2.cmp(&a.2));
+    let mut seen_keys = HashSet::new();
+    let mut sessions = Vec::new();
+
+    for (provider, parsed, updated) in roots_only {
+        let key = (provider.clone(), parsed.session_id.clone());
+        if !seen_keys.insert(key.clone()) {
+            continue;
+        }
+        let idle = now.signed_duration_since(updated).num_seconds().max(0) as u64;
+        let is_live = live.contains(provider.as_str());
+        let cold_risk = idle > COLD_RISK_SECS;
+
+        let (status, step) = if is_live && idle < BUSY_WINDOW_SECS {
+            ("working".to_owned(), "Working".to_owned())
+        } else if is_live && cold_risk {
+            ("cold_risk".to_owned(), "Waiting for next prompt".to_owned())
+        } else if is_live {
+            ("idle".to_owned(), "Waiting for next prompt".to_owned())
+        } else {
+            ("completed".to_owned(), "Completed".to_owned())
+        };
+
+        // Title priority: thread_name / aiTitle -> project basename -> provider (+ host)
+        let default_name = match provider.as_str() {
+            "codex" => "Codex".to_owned(),
+            "claude" => "Claude".to_owned(),
+            _ => match parsed.host.as_deref() {
+                Some(h) => format!("Antigravity · {h}"),
+                None => "Antigravity".to_owned(),
+            },
+        };
+        let title = if provider == "codex" {
+            codex_names
+                .get(&parsed.session_id)
+                .cloned()
+                .or(parsed.project)
+                .unwrap_or(default_name)
+        } else {
+            parsed.title.or(parsed.project).unwrap_or(default_name)
+        };
+
+        let subagent_count = subagent_counts.get(&key).copied().unwrap_or(0);
+        sessions.push(RecentSession {
+            id: format!("{provider}:{}", parsed.session_id),
+            provider,
+            title,
+            model: parsed.model,
+            status,
+            step,
+            idle_seconds: idle,
+            updated_at: updated.to_rfc3339(),
+            cache_hit_percent: parsed.cache_hit_percent,
+            cold_risk,
+            subagent_count,
+            prompt_preview: parsed.prompt,
+            host: parsed.host,
+        });
+    }
+
+    // Sort: active/working first, then most recently updated
+    sessions.sort_by(|a, b| {
+        let rank = |s: &str| match s {
+            "working" => 0,
+            "waiting" => 1,
+            "idle" => 2,
+            "cold_risk" => 3,
+            _ => 4,
+        };
+        rank(&a.status)
+            .cmp(&rank(&b.status))
+            .then_with(|| a.idle_seconds.cmp(&b.idle_seconds))
+    });
+    sessions.truncate(MAX_RECENT_SESSIONS);
+    sessions
+}
+
+pub fn apply_session_settings(
+    sessions: &mut [RecentSession],
+    cold_secs: u64,
+    show_prompt_preview: bool,
+) {
+    for s in sessions {
+        s.cold_risk = s.idle_seconds > cold_secs;
+        if s.status == "idle" && s.cold_risk {
+            s.status = "cold_risk".to_owned();
+        } else if s.status == "cold_risk" && !s.cold_risk {
+            s.status = "idle".to_owned();
+        }
+        if !show_prompt_preview {
+            s.prompt_preview = None;
+        }
+    }
+}
+
+pub fn recent_sessions() -> Vec<RecentSession> {
+    let home = crate::home();
+    let live = live_providers();
+    let settings = crate::read_settings();
+    let cold_secs = settings.cold_risk_minutes * 60;
+    let mut sessions = collect_recent_sessions_for_home(&home, Utc::now(), &live);
+    apply_session_settings(&mut sessions, cold_secs, settings.show_prompt_preview);
+    sessions
+}

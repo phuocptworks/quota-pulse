@@ -1,0 +1,4 @@
+/target/
+/build-sysroot
+/gen/
+*.deb

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en" data-theme="obsidian">
+<head>
+  <meta charset="utf-8">
+  <title>Quota Pulse</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="whead">
+    <span class="brand">QUOTA-WIDGET // 0.1.0</span>
+    <div class="whead-right">
+      <span id="live-stamp" class="mono-muted">● STANDBY</span>
+      <button id="refresh" class="icon-btn" type="button" title="Refresh">↻</button>
+    </div>
+  </header>
+
+  <nav class="top-tabs" id="top-tabs">
+    <button class="top-tab active" data-view="overview" type="button">Overview</button>
+    <button class="top-tab" data-view="activity" type="button">Activity</button>
+    <button class="top-tab" data-view="report" type="button">Reports</button>
+    <button class="top-tab" data-view="settings" type="button">Settings</button>
+  </nav>
+
+  <main class="wbody">
+    <!-- VIEW 1: OVERVIEW -->
+    <section id="view-overview" class="view active">
+      <div id="hero-donut" class="hero-card"></div>
+      <div id="provider-cards" class="prov-cards"></div>
+    </section>
+
+    <!-- VIEW 2: ACTIVITY -->
+    <section id="view-activity" class="view">
+      <div class="act-head">
+        <span id="act-summary" class="mono-muted">0 recent sessions</span>
+      </div>
+      <div id="activity-list" class="act-list"></div>
+    </section>
+
+    <!-- VIEW 2: REPORT -->
+    <section id="view-report" class="view">
+      <form id="report-form" class="report-form">
+        <div class="report-dates">
+          <input name="from" type="date" required aria-label="From date">
+          <span class="mono-muted">→</span>
+          <input name="to" type="date" required aria-label="To date">
+        </div>
+        <div class="report-actions">
+          <button class="seg-mini" type="button" id="rep-7d">7D</button>
+          <button class="seg-mini" type="button" id="rep-30d">30D</button>
+          <button class="seg-mini primary" type="submit" id="rep-submit">VIEW</button>
+        </div>
+      </form>
+      <div id="report-output"></div>
+    </section>
+
+    <!-- VIEW 3: SETTINGS -->
+    <section id="view-settings" class="view">
+      <div id="settings-list" class="s-list"></div>
+      <p id="settings-note" class="mono-muted">Auto-saved to ~/.config/quota-pulse/settings.json</p>
+    </section>
+  </main>
+
+  <footer class="wfoot">
+    <span id="status">Reading data…</span>
+    <span id="focus-note" class="mono-muted"></span>
+  </footer>
+
+  <script src="report.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
