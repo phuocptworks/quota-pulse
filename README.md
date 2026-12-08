@@ -53,7 +53,7 @@ Tracks **Codex**, **Claude**, and **Antigravity** side by side with the Ubuntu D
 ### Install from `.deb`
 
 ```bash
-sudo apt install -y ./target/package/quota-pulse_0.1.0_amd64.deb
+sudo apt install -y ./target/package/quota-pulse_0.1.1_amd64.deb
 ```
 
 On a **first-ever** install, log out and log back in (after saving your work) so GNOME Shell discovers `/usr/share/gnome-shell/extensions/quota-pulse@local`, then launch **Quota Pulse** from the Application Grid.

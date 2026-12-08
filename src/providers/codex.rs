@@ -52,7 +52,7 @@ fn fetch() -> Result<Vec<crate::Limit>, String> {
         let mut send =
             |v: Value| writeln!(stdin, "{v}").map_err(|_| "No data: app-server pipe".to_owned());
         send(
-            json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"quota_pulse","version":"0.1.0"}}}),
+            json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"quota_pulse","version":"0.1.1"}}}),
         )?;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(18);
         loop {

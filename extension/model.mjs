@@ -162,22 +162,44 @@ export function visibleProviders(focus, lastProvider, settings = DEFAULT_SETTING
     return s.pinnedProviders.filter(id => s.enabledProviders.includes(id));
 }
 
-export function slotsForDock(monitor, dockBox) {
-    const left = monitor.x + EDGE_MARGIN;
-    const right = monitor.x + monitor.width - EDGE_MARGIN;
+export function adaptiveBorderRadius(dockRadius, height) {
+    if (!Number.isFinite(dockRadius) || dockRadius < 0) return null;
+    if (dockRadius === 0) return 0;
+    const cap = Math.min(18, Math.max(6, Math.floor((height || 52) * 0.3)));
+    return Math.round(Math.max(6, Math.min(dockRadius, cap)));
+}
+
+export function slotsForDock(monitor, dockBox, options = {}) {
+    const workArea = options?.workArea ?? null;
+    const areaX = Number.isFinite(workArea?.x) ? workArea.x : monitor.x;
+    const areaY = Number.isFinite(workArea?.y) ? workArea.y : monitor.y;
+    const areaWidth = Number.isFinite(workArea?.width) && workArea.width > 0 ? workArea.width : monitor.width;
+    const areaHeight = Number.isFinite(workArea?.height) && workArea.height > 0 ? workArea.height : monitor.height;
+    const areaBottom = areaY + areaHeight;
+
+    const left = areaX + EDGE_MARGIN;
+    const right = areaX + areaWidth - EDGE_MARGIN;
     const middle = Math.round((left + right) / 2);
     const dockLeft = dockBox ? Math.min(right, Math.max(left, dockBox.x1 - DOCK_GAP)) : middle - DOCK_GAP;
     const dockRight = dockBox ? Math.max(left, Math.min(right, dockBox.x2 + DOCK_GAP)) : middle + DOCK_GAP;
-    const bottom = monitor.y + monitor.height;
-    const height = dockBox ? Math.round(Math.min(56, Math.max(48, dockBox.y2 - dockBox.y1 - 4))) : 52;
-    const dockCenter = dockBox ? (dockBox.y1 + dockBox.y2) / 2 : bottom - height / 2 - EDGE_MARGIN;
+
+    const minH = Math.max(44, Math.round(Number.isFinite(options?.minHeight) ? options.minHeight : 44));
+    const maxH = Math.max(minH, Math.round(Number.isFinite(options?.maxHeight) ? options.maxHeight : 96));
+    const monitorBottom = monitor.y + monitor.height;
+    const height = dockBox
+        ? Math.max(minH, Math.min(maxH, Math.round(dockBox.y2 - dockBox.y1)))
+        : Math.max(minH, 52);
+
+    const dockCenter = dockBox ? (dockBox.y1 + dockBox.y2) / 2 : areaBottom - height / 2 - EDGE_MARGIN;
+    const minY = dockBox ? monitor.y : areaY;
+    const maxY = dockBox ? monitorBottom - height : areaBottom - height - EDGE_MARGIN;
 
     return {
         left: {start: left, end: dockLeft},
         right: {start: dockRight, end: right},
-        y: Math.max(monitor.y, Math.min(bottom - height - EDGE_MARGIN, Math.round(dockCenter - height / 2))),
+        y: Math.max(minY, Math.min(maxY, Math.round(dockCenter - height / 2))),
         height,
-        fallbackY: Math.round((dockBox?.y1 ?? bottom) - DOCK_GAP - height),
+        fallbackY: Math.max(areaY + EDGE_MARGIN, Math.round((dockBox?.y1 ?? areaBottom) - DOCK_GAP - height)),
     };
 }
 

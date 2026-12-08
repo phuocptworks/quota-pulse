@@ -9,6 +9,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {
     DEFAULT_SETTINGS,
+    adaptiveBorderRadius,
     compactSessionActivity,
     compactTempLines,
     focusState,
@@ -75,6 +76,9 @@ export default class QuotaWidgetDock extends Extension {
         this._settingsDebounce = 0;
         this._dock = null;
         this._dockSignals = [];
+        this._lastVisibleDockBounds = null;
+        this._lastVisibleDockKey = null;
+        this._appliedRadius = undefined;
         this._drag = null;
         this._focus = null;
         this._focusInitialized = false;
@@ -107,11 +111,13 @@ export default class QuotaWidgetDock extends Extension {
             });
         } catch (_error) {}
 
+        const themeContext = St.ThemeContext.get_for_stage(global.stage);
         this._signals = [
             [global.display, global.display.connect('notify::focus-window', () => this._onFocusChanged())],
             [global.display, global.display.connect('workareas-changed', () => this._queuePlacement())],
             [Main.layoutManager, Main.layoutManager.connect('monitors-changed', () => this._queuePlacement())],
             [Main.extensionManager, Main.extensionManager.connect('extension-state-changed', () => this._queuePlacement())],
+            [themeContext, themeContext.connect('notify::scale-factor', () => this._queuePlacement())],
         ];
 
         Main.layoutManager.addChrome(this._indicator, {affectsInputRegion: true, trackFullscreen: true});
@@ -151,6 +157,9 @@ export default class QuotaWidgetDock extends Extension {
         this._settingsMonitor = null;
         this._watchFocus(null);
         this._watchDock(null);
+        this._lastVisibleDockBounds = null;
+        this._lastVisibleDockKey = null;
+        this._appliedRadius = undefined;
         for (const [object, id] of this._signals ?? [])
             object.disconnect(id);
         this._signals = [];
@@ -367,31 +376,128 @@ export default class QuotaWidgetDock extends Extension {
             object.disconnect(id);
         this._dock = dock;
         this._dockSignals = [];
+        this._lastVisibleDockBounds = null;
+        this._lastVisibleDockKey = null;
         if (!dock) return;
-        for (const object of [dock, dock._slider, dock._box, dock.dash?._container].filter(Boolean)) {
+        for (const object of [dock, dock._slider, dock._box, dock.dash?._background, dock.dash?._container].filter(Boolean)) {
             this._dockSignals.push([object, object.connect('notify::allocation', () => this._queuePlacement())]);
+        }
+        if (dock.dash?._background) {
+            this._dockSignals.push([
+                dock.dash._background,
+                dock.dash._background.connect('style-changed', () => this._queuePlacement()),
+            ]);
         }
         this._dockSignals.push([dock, dock.connect('destroy', () => {
             this._dock = null;
             this._dockSignals = [];
+            this._lastVisibleDockBounds = null;
+            this._lastVisibleDockKey = null;
             this._queuePlacement();
         })]);
     }
 
-    _dockBounds(dock) {
-        const box = dock?.staticBox;
-        const stable = box && box.x2 > box.x1 && box.y2 > box.y1 ? box : null;
-        const actor = dock?._box;
-        if (!actor?.mapped || !actor.has_allocation()) return stable;
+    _actorBounds(actor, subtractMargins = false) {
+        if (!actor?.mapped || !actor.has_allocation()) return null;
         const [x, y] = actor.get_transformed_position();
         const [width, height] = actor.get_transformed_size();
-        if (width <= 0 || height <= 0) return stable;
-        return {
-            x1: Math.floor(Math.min(x, stable?.x1 ?? x)),
-            x2: Math.ceil(Math.max(x + width, stable?.x2 ?? x + width)),
-            y1: Math.floor(Math.min(y, stable?.y1 ?? y)),
-            y2: Math.ceil(Math.max(y + height, stable?.y2 ?? y + height)),
-        };
+        if (!Number.isFinite(x) || !Number.isFinite(y) || width <= 0 || height <= 0) return null;
+        let left = 0;
+        let right = 0;
+        let top = 0;
+        let bottom = 0;
+        if (subtractMargins && typeof actor.get_theme_node === 'function') {
+            try {
+                const node = actor.get_theme_node();
+                left = node.get_margin(St.Side.LEFT) || 0;
+                right = node.get_margin(St.Side.RIGHT) || 0;
+                top = node.get_margin(St.Side.TOP) || 0;
+                bottom = node.get_margin(St.Side.BOTTOM) || 0;
+            } catch (_error) {
+                // Ignore if theme node is not ready yet
+            }
+        }
+        const x1 = Math.round(x + left);
+        const x2 = Math.round(x + width - right);
+        const y1 = Math.round(y + top);
+        const y2 = Math.round(y + height - bottom);
+        if (x2 <= x1 || y2 <= y1) return null;
+        return {x1, x2, y1, y2};
+    }
+
+    _dockBounds(dock, monitor) {
+        if (!dock) return null;
+        const bottom = monitor.y + monitor.height;
+        const key = `${monitor.x},${monitor.y},${monitor.width},${monitor.height}`;
+        const isVisibleOnMonitor = b =>
+            b && b.y2 > monitor.y && b.y1 < bottom && b.y2 <= bottom + 2;
+
+        const bg = this._actorBounds(dock.dash?._background, true);
+        if (isVisibleOnMonitor(bg)) {
+            this._lastVisibleDockBounds = bg;
+            this._lastVisibleDockKey = key;
+            return bg;
+        }
+
+        const boxActor = this._actorBounds(dock._box, true);
+        if (isVisibleOnMonitor(boxActor)) {
+            this._lastVisibleDockBounds = boxActor;
+            this._lastVisibleDockKey = key;
+            return boxActor;
+        }
+
+        if (this._lastVisibleDockBounds && this._lastVisibleDockKey === key)
+            return this._lastVisibleDockBounds;
+
+        const box = dock.staticBox;
+        if (box && box.x2 > box.x1 && box.y2 > box.y1) {
+            return {
+                x1: Math.round(box.x1),
+                x2: Math.round(box.x2),
+                y1: Math.round(box.y1),
+                y2: Math.round(box.y2),
+            };
+        }
+        return null;
+    }
+
+    _contentMinHeight() {
+        let childMax = 0;
+        for (const actor of [this._indicator, this._auxIndicator]) {
+            if (!actor) continue;
+            for (const child of actor.get_children()) {
+                try {
+                    const [, natH] = child.get_preferred_height(-1);
+                    if (Number.isFinite(natH) && natH > childMax)
+                        childMax = natH;
+                } catch (_error) {}
+            }
+        }
+        let chromeV = 10;
+        try {
+            const node = this._indicator?.get_theme_node?.();
+            if (node) {
+                chromeV = node.get_vertical_padding()
+                    + node.get_border_width(St.Side.TOP)
+                    + node.get_border_width(St.Side.BOTTOM);
+            }
+        } catch (_error) {}
+        return childMax > 0 ? Math.max(44, Math.ceil(childMax + chromeV)) : 44;
+    }
+
+    _syncDockRadius(dock, height) {
+        let rawRadius = null;
+        try {
+            const node = dock?.dash?._background?.get_theme_node?.();
+            if (node)
+                rawRadius = node.get_border_radius(St.Corner.TOPLEFT);
+        } catch (_error) {}
+        const radius = adaptiveBorderRadius(rawRadius, height);
+        if (radius === this._appliedRadius) return;
+        this._appliedRadius = radius;
+        const style = radius === null ? null : `border-radius: ${radius}px;`;
+        this._indicator?.set_style(style);
+        this._auxIndicator?.set_style(style);
     }
 
     _queuePlacement() {
@@ -411,7 +517,9 @@ export default class QuotaWidgetDock extends Extension {
             actor.monitorIndex === Main.layoutManager.primaryIndex &&
             actor._position === St.Side.BOTTOM);
         this._watchDock(dock ?? null);
-        this._slots = slotsForDock(monitor, this._dockBounds(dock));
+        const workArea = Main.layoutManager.getWorkAreaForMonitor(Main.layoutManager.primaryIndex);
+        const minHeight = this._contentMinHeight();
+        this._slots = slotsForDock(monitor, this._dockBounds(dock, monitor), {workArea, minHeight});
 
         if (this._settings.showDockWidget === false) {
             this._indicator.hide();
@@ -424,6 +532,11 @@ export default class QuotaWidgetDock extends Extension {
         const desiredQuotaWidth = 960;
 
         if (!ids.length) {
+            if (this._appliedRadius !== null) {
+                this._appliedRadius = null;
+                this._indicator.set_style(null);
+                this._auxIndicator.set_style(null);
+            }
             const box = placementForSide(this._slots, activeSide, 120);
             this._indicator.set_position(box.x, box.y + box.height - 4);
             this._indicator.set_size(Math.min(box.width, 120), 4);
@@ -431,6 +544,8 @@ export default class QuotaWidgetDock extends Extension {
             this._auxIndicator.hide();
             return;
         }
+
+        this._syncDockRadius(dock ?? null, this._slots.height);
 
         let nextQWidth = 0;
         let nextAWidth = 0;

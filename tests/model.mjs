@@ -70,7 +70,47 @@ assert.deepEqual(visibleProviders(null, 'claude', {...DEFAULT_SETTINGS, unfocusM
 assert.deepEqual(visibleProviders('antigravity', 'claude', DEFAULT_SETTINGS), ['antigravity']);
 const sp = splitPlacements(slots, 'left', 400);
 assert(sp.quota.side === 'left' && sp.aux && sp.aux.side === 'right');
-assert(sp.quota.height >= 48 && sp.quota.height <= 56);
+assert.equal(sp.quota.height, 60);
+assert.equal(sp.quota.y, 1010);
+// Ubuntu Dock (dash-max-icon-size=48, extend-height=false, 4px bottom margin):
+const ubuntuDock = slotsForDock({x: 0, y: 0, width: 1920, height: 1080}, {x1: 600, x2: 1320, y1: 1004, y2: 1076});
+assert.equal(ubuntuDock.height, 72);
+assert.equal(ubuntuDock.y, 1004);
+// No bottom dock fallback keeps default 52px height and 14px bottom edge margin:
+const noDock = slotsForDock({x: 0, y: 0, width: 1920, height: 1080}, null);
+assert.equal(noDock.height, 52);
+assert.equal(noDock.y, 1080 - 52 - 14);
+// Left Ubuntu Dock (workArea starts at x=70) must not be overlapped:
+const leftDockWorkArea = slotsForDock(
+    {x: 0, y: 0, width: 1920, height: 1080},
+    null,
+    {workArea: {x: 70, y: 32, width: 1850, height: 1048}},
+);
+assert.equal(leftDockWorkArea.left.start, 84);
+assert.equal(leftDockWorkArea.right.end, 1906);
+assert.equal(leftDockWorkArea.y, 1080 - 52 - 14);
+// Dash-to-Panel at bottom (no dashtodockContainer, workArea stops at y=1032):
+const dashToPanel = slotsForDock(
+    {x: 0, y: 0, width: 1920, height: 1080},
+    null,
+    {workArea: {x: 0, y: 0, width: 1920, height: 1032}},
+);
+assert.equal(dashToPanel.y, 1032 - 52 - 14);
+// Content-aware minHeight prevents clipping on tiny docks:
+const tinyDock = slotsForDock(
+    {x: 0, y: 0, width: 1920, height: 1080},
+    {x1: 700, x2: 1220, y1: 1040, y2: 1076},
+    {minHeight: 48},
+);
+assert.equal(tinyDock.height, 48);
+assert.equal(tinyDock.y, 1032);
+// Adaptive border radius matches dock theme cleanly:
+const {adaptiveBorderRadius} = await import('../extension/model.mjs');
+assert.equal(adaptiveBorderRadius(24, 72), 18);
+assert.equal(adaptiveBorderRadius(24, 52), 15);
+assert.equal(adaptiveBorderRadius(10, 72), 10);
+assert.equal(adaptiveBorderRadius(0, 72), 0);
+assert.equal(adaptiveBorderRadius(null, 72), null);
 const t0 = Date.parse('2026-12-08T03:00:00Z');
 assert.equal(Math.round(pacingFraction('session', new Date(t0 + 2.5 * 3600 * 1000).toISOString(), 'left', t0)), 50);
 assert.equal(formatReset(new Date(t0 + 194 * 60000).toISOString(), 'countdown', t0), '3h14m');
