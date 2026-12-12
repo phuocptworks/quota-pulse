@@ -1,0 +1,47 @@
+### Vòng đời của Quota Pulse trên Ubuntu
+
+Chạy `./packaging/deb.sh` từ thư mục gốc để build và đóng gói. Nếu đã build với `--release --features desktop,tauri/custom-protocol`, dùng `./packaging/deb.sh target/release/quota-pulse`. Chạy thử trong máy ảo hoặc phiên riêng trước khi phát hành.
+
+### Khởi động lại
+
+Menu **Restart Quota Pulse** gọi `/usr/bin/quota-pulse --restart-components` từ luồng riêng. Launcher nạp lại cấu hình systemd của người dùng, restart `quota-pulse.service` rồi thử tắt và bật lại riêng `quota-pulse@local` nếu đang hoạt động. Nút **Dock Widget** chỉ lưu thiết lập hiển thị, độc lập với trạng thái bật của GNOME.
+
+Popup thay thế giữ trạng thái hiện hoặc ẩn và đợi tiến trình cũ nhả khóa tối đa 8 giây. Nếu giao diện treo đến mức không mở được menu, có thể chạy `quota-pulse --restart-components` để phục hồi phần nền và Dock. Lệnh này không tự đóng popup. Không có bước tự khởi động lại GNOME Shell.
+
+### Tự phục hồi
+
+`src/watchdog.rs` gửi tín hiệu cho systemd sau khi ghi snapshot thành công. Mốc chờ mẫu đầu tiên là 180 giây. Các mốc tiếp theo trùng với `max_snapshot_age_secs` trong `src/lib.rs`.
+
+| Chu kỳ lấy mẫu | Thời hạn watchdog |
+|---|---|
+| 60 giây | 180 giây |
+| 120 giây | 300 giây |
+| 180 giây | 420 giây |
+
+Mẫu mới báo lỗi riêng của provider vẫn là một lần ghi thành công. Khi tiến trình treo hoặc thoát do lỗi, systemd chờ 30 giây rồi khởi động lại, với giới hạn 5 lần khởi động trong 15 phút. Không tự bật lại dịch vụ do người dùng chủ động dừng. Xem tình trạng bằng `systemctl --user show quota-pulse.service -p WatchdogUSec -p WatchdogTimestamp -p NRestarts -p Result`.
+
+### Cập nhật qua gói Debian
+
+`deb.sh` chèn SHA-256 của binary đã strip, unit nền và các file JS, MJS, CSS, JSON vào `preinst`. Khi nâng cấp, hook so sánh với các file đang cài trước khi dpkg thay thế. Nó ghi tên nhóm thay đổi vào `/run/quota-pulse.pending`. Cài lần đầu giữ nguyên luồng cài đặt.
+
+`postinst` xóa dấu tạm và yêu cầu systemd của từng phiên đồ họa đang chạy kích hoạt `quota-pulse-update@.service` một lần. Tài khoản người dùng thực hiện `--apply-update`. Nếu phiên không có user bus hoặc không liên lạc được với systemd, gói vẫn cài được và ứng dụng nhận file mới khi khởi động lại.
+
+| Nhóm thay đổi | Xử lý |
+|---|---|
+| Binary dùng chung cho app và dịch vụ | Thử restart dịch vụ đang chạy và gửi lệnh qua socket cho popup đang mở. Popup cũ chưa hỗ trợ sẽ có thông báo yêu cầu Quit và mở lại. |
+| Chỉ unit nền | Chỉ thử restart dịch vụ đang chạy. |
+| Widget đang hoạt động có file thay đổi | Nhắc nạp lại Shell trên X11 hoặc đợi lần đăng nhập tiếp theo trên Wayland. |
+| Chỉ tài liệu hoặc cài lại nội dung giống hệt | Không nhắc nạp lại, không restart. |
+
+### Kiểm tra trước khi phát hành
+
+Dùng `python3 tests/package_update.py` với đường dẫn gói mới. Có thể truyền thêm hai gói 0.1.1 gốc và 0.1.1+local1 để đối chiếu bản sửa Dock. Bài thử tray cần `xvfb`, `xdotool`, `python3-dbus` và một session D-Bus riêng. Nó chạy popup thật nhưng mô phỏng lệnh điều khiển dịch vụ và GNOME.
+
+```bash
+deb=target/package/quota-pulse_0.1.2_amd64.deb
+cargo test --locked --no-default-features
+node tests/model.mjs
+python3 tests/package_update.py "$deb"
+dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/restart_tray.py "$deb"
+systemd-analyze --user verify packaging/quota-pulse*.service
+```

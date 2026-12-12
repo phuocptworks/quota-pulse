@@ -169,6 +169,20 @@ export function adaptiveBorderRadius(dockRadius, height) {
     return Math.round(Math.max(6, Math.min(dockRadius, cap)));
 }
 
+// GNOME đã loại CSS margin khỏi allocation. Giữ cả padding và viền của nền Dock.
+export function dockActorBounds(actor) {
+    if (!actor?.mapped || !actor.has_allocation()) return null;
+    const [x, y] = actor.get_transformed_position();
+    const [width, height] = actor.get_transformed_size();
+    if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0)
+        return null;
+    const x1 = Math.round(x);
+    const y1 = Math.round(y);
+    const x2 = Math.round(x + width);
+    const y2 = Math.round(y + height);
+    return x2 > x1 && y2 > y1 ? {x1, x2, y1, y2} : null;
+}
+
 export function slotsForDock(monitor, dockBox, options = {}) {
     const workArea = options?.workArea ?? null;
     const areaX = Number.isFinite(workArea?.x) ? workArea.x : monitor.x;

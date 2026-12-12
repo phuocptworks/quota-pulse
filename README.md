@@ -53,12 +53,20 @@ Tracks **Codex**, **Claude**, and **Antigravity** side by side with the Ubuntu D
 ### Install from `.deb`
 
 ```bash
-sudo apt install -y ./target/package/quota-pulse_0.1.1_amd64.deb
+sudo apt install -y ./target/package/quota-pulse_0.1.2_amd64.deb
 ```
 
 On a **first-ever** install, log out and log back in (after saving your work) so GNOME Shell discovers `/usr/share/gnome-shell/extensions/quota-pulse@local`, then launch **Quota Pulse** from the Application Grid.
 
 > **GNOME safety note:** Never force-reload all extensions or kill GNOME Shell programmatically to test changes. On X11, you may manually reload GNOME Shell with `Alt+F2` → `r` → `Enter` when convenient.
+
+### Khởi động lại và nâng cấp từ 0.1.2
+
+- **Restart Quota Pulse** trong menu khay khởi động lại ứng dụng, dịch vụ nền và thử khởi tạo lại widget đang hoạt động. Popup giữ trạng thái hiện hoặc ẩn.
+- **Tự phục hồi** dùng watchdog của systemd khi ngừng ghi dữ liệu mới, kể cả khi popup đã đóng.
+- **Cập nhật bằng cùng gói .deb** chỉ nhắc nạp lại GNOME khi nội dung widget thay đổi và extension đang hoạt động. Nếu đang mở popup phiên bản trước 0.1.2, chọn **Quit** rồi mở lại một lần khi có thông báo.
+
+Xem [cơ chế khôi phục và kiểm tra gói cài](packaging/README.md).
 
 ### Uninstall
 

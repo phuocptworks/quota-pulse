@@ -76,6 +76,30 @@ assert.equal(sp.quota.y, 1010);
 const ubuntuDock = slotsForDock({x: 0, y: 0, width: 1920, height: 1080}, {x1: 600, x2: 1320, y1: 1004, y2: 1076});
 assert.equal(ubuntuDock.height, 72);
 assert.equal(ubuntuDock.y, 1004);
+// GNOME 46, Ubuntu Dock 90. Nền Dock đã nằm bên trong margin trên 1 px, dưới 4 px.
+const {dockActorBounds} = await import('../extension/model.mjs');
+const background = {
+    mapped: true,
+    has_allocation: () => true,
+    get_transformed_position: () => [510, 1010],
+    get_transformed_size: () => [899, 66],
+    get_theme_node: () => assert.fail('Không trừ margin khỏi allocation lần nữa'),
+};
+const visibleBox = dockActorBounds(background);
+assert.deepEqual(visibleBox, {x1: 510, x2: 1409, y1: 1010, y2: 1076});
+const measured = splitPlacements(slotsForDock({x: 0, y: 0, width: 1920, height: 1080}, visibleBox));
+for (const widget of [measured.quota, measured.aux]) {
+    assert.equal(widget.y, visibleBox.y1);
+    assert.equal(widget.y + widget.height, visibleBox.y2);
+}
+assert.equal(dockActorBounds(null), null);
+assert.equal(dockActorBounds({...background, mapped: false}), null);
+assert.equal(dockActorBounds({...background, has_allocation: () => false}), null);
+assert.equal(dockActorBounds({...background, get_transformed_size: () => [899, NaN]}), null);
+assert.equal(dockActorBounds({...background, get_transformed_size: () => [899, 0]}), null);
+assert.deepEqual(dockActorBounds({...background, get_transformed_position: () => [-10.6, 1010.3],
+    get_transformed_size: () => [899.4, 65.3]}), {x1: -11, x2: 889, y1: 1010, y2: 1076});
+console.log('Đạt kiểm tra vùng nền Dock và căn dọc cả hai widget');
 // No bottom dock fallback keeps default 52px height and 14px bottom edge margin:
 const noDock = slotsForDock({x: 0, y: 0, width: 1920, height: 1080}, null);
 assert.equal(noDock.height, 52);

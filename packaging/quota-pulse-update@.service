@@ -1,0 +1,8 @@
+[Unit]
+Description=Quota Pulse – áp dụng cập nhật (%i)
+PartOf=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/quota-pulse --apply-update %i
+TimeoutStartSec=45

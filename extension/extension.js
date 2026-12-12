@@ -12,6 +12,7 @@ import {
     adaptiveBorderRadius,
     compactSessionActivity,
     compactTempLines,
+    dockActorBounds,
     focusState,
     formatReset,
     isPopupWindow,
@@ -397,34 +398,6 @@ export default class QuotaWidgetDock extends Extension {
         })]);
     }
 
-    _actorBounds(actor, subtractMargins = false) {
-        if (!actor?.mapped || !actor.has_allocation()) return null;
-        const [x, y] = actor.get_transformed_position();
-        const [width, height] = actor.get_transformed_size();
-        if (!Number.isFinite(x) || !Number.isFinite(y) || width <= 0 || height <= 0) return null;
-        let left = 0;
-        let right = 0;
-        let top = 0;
-        let bottom = 0;
-        if (subtractMargins && typeof actor.get_theme_node === 'function') {
-            try {
-                const node = actor.get_theme_node();
-                left = node.get_margin(St.Side.LEFT) || 0;
-                right = node.get_margin(St.Side.RIGHT) || 0;
-                top = node.get_margin(St.Side.TOP) || 0;
-                bottom = node.get_margin(St.Side.BOTTOM) || 0;
-            } catch (_error) {
-                // Ignore if theme node is not ready yet
-            }
-        }
-        const x1 = Math.round(x + left);
-        const x2 = Math.round(x + width - right);
-        const y1 = Math.round(y + top);
-        const y2 = Math.round(y + height - bottom);
-        if (x2 <= x1 || y2 <= y1) return null;
-        return {x1, x2, y1, y2};
-    }
-
     _dockBounds(dock, monitor) {
         if (!dock) return null;
         const bottom = monitor.y + monitor.height;
@@ -432,14 +405,14 @@ export default class QuotaWidgetDock extends Extension {
         const isVisibleOnMonitor = b =>
             b && b.y2 > monitor.y && b.y1 < bottom && b.y2 <= bottom + 2;
 
-        const bg = this._actorBounds(dock.dash?._background, true);
+        const bg = dockActorBounds(dock.dash?._background);
         if (isVisibleOnMonitor(bg)) {
             this._lastVisibleDockBounds = bg;
             this._lastVisibleDockKey = key;
             return bg;
         }
 
-        const boxActor = this._actorBounds(dock._box, true);
+        const boxActor = dockActorBounds(dock._box);
         if (isVisibleOnMonitor(boxActor)) {
             this._lastVisibleDockBounds = boxActor;
             this._lastVisibleDockKey = key;

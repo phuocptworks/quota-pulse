@@ -1,9 +1,18 @@
 [Unit]
 Description=Quota Pulse snapshot
 PartOf=graphical-session.target
+StartLimitIntervalSec=15min
+StartLimitBurst=5
+
 [Service]
 ExecStart=/usr/bin/quota-pulse --watch
 Restart=on-failure
 RestartSec=30
+# Trước mẫu đầu tiên. Các mẫu sau điều chỉnh theo refreshIntervalSec.
+WatchdogSec=180
+WatchdogSignal=SIGTERM
+TimeoutStopSec=10
+TimeoutAbortSec=10
+
 [Install]
 WantedBy=graphical-session.target

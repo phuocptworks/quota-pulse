@@ -8,4 +8,8 @@ Lưu phía dock và provider gần nhất trong `$XDG_CONFIG_HOME/quota-pulse-do
 
 Temp đọc `activity.tempMetrics`: cacheHitPercent, idleSeconds, coldRisk, tokensPerTurn, tokensPerHour, contextPercent, quotaBurnPerHour, sampleSeconds, quotaSampleSeconds và observedAt. Không suy trạng thái chạy từ mtime; missing hiện No data, snapshot quá 180 giây hoặc sai thời điểm bỏ quota và activity cũ. Không suy quota Anti từ log khi mất CDP.
 
-Chạy `node tests/model.mjs` từ root project. Kiểm chứng GNOME riêng, hình học và giới hạn được ghi tại [focus-qa.md](../docs/focus-qa.md). Không enable extension vào desktop đang chạy; staging và bật thật thuộc bước nghiệm thu riêng.
+Trên Ubuntu Dock ở đáy màn hình, ưu tiên vùng hiển thị của `dock.dash._background` rồi mới dùng `dock._box`. Trên GNOME 46, tọa độ và kích thước đã biến đổi của actor đã loại CSS margin. Nếu trừ margin thêm lần nữa, widget sẽ bị thấp và lệch tâm. Khi Dock tự ẩn, giữ vùng hiển thị hợp lệ gần nhất trên cùng màn hình.
+
+Để kiểm tra căn dọc, thử icon 32, 40, 48, 56 và 64 px trong phiên GNOME thử nghiệm. So sánh mép trên và dưới của hai widget với viền nền Dock, bỏ qua bóng đổ. Khi đủ chỗ cho nội dung, mỗi mép được lệch tối đa 1 px. Sau khi cập nhật extension, cần phiên GNOME Shell đã nạp mã mới để kiểm tra.
+
+Chạy `node tests/model.mjs` từ root project. Không enable extension vào desktop đang chạy; staging và bật thật thuộc bước nghiệm thu riêng.

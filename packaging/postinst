@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+pending=/run/quota-pulse.pending
+[ "$1" = configure ] && [ -n "${2:-}" ] && [ -f "$pending" ] || exit 0
+read -r parts < "$pending"
+rm -f "$pending"
+case "$parts" in
+    app-service|app-service-widget|service|service-widget|widget) ;;
+    *) exit 0 ;;
+esac
+
+# Giao việc cho systemd của phiên desktop. Không chạy launcher bằng root.
+for bus in /run/user/[0-9]*/bus; do
+    [ -S "$bus" ] || continue
+    uid=${bus%/bus}
+    uid=${uid##*/}
+    case "$uid" in 0|*[!0-9]*) continue ;; esac
+    userctl() { timeout 5 systemctl --user --machine="$uid@.host" "$@"; }
+    userctl is-active --quiet graphical-session.target || continue
+    if ! userctl daemon-reload || ! userctl --no-block start "quota-pulse-update@$parts.service"; then
+        echo "Quota Pulse: không thể cập nhật tự động phiên $uid. Hãy mở lại ứng dụng." >&2
+    fi
+done
+exit 0

@@ -1,3 +1,6 @@
+#[cfg(feature = "desktop")]
+mod restart;
+mod watchdog;
 use quota_pulse::{collect, publish};
 #[cfg(feature = "desktop")]
 use tauri::Manager;
@@ -42,10 +45,12 @@ fn get_settings() -> quota_pulse::AppSettings {
 }
 #[cfg(feature = "desktop")]
 #[tauri::command]
-fn save_settings(mut settings: quota_pulse::AppSettings) -> Result<quota_pulse::AppSettings, String> {
+fn save_settings(
+    mut settings: quota_pulse::AppSettings,
+) -> Result<quota_pulse::AppSettings, String> {
     settings.show_dock_widget = quota_pulse::read_settings().show_dock_widget;
-    let saved = quota_pulse::write_settings(&settings)
-        .map_err(|_| "Không lưu được cài đặt".to_owned())?;
+    let saved =
+        quota_pulse::write_settings(&settings).map_err(|_| "Không lưu được cài đặt".to_owned())?;
     let action = if saved.launch_at_login {
         "enable"
     } else {
@@ -88,9 +93,8 @@ async fn snapshot() -> Result<quota_pulse::Snapshot, String> {
         let age = chrono::Utc::now()
             .signed_duration_since(timestamp)
             .num_seconds();
-        let max_age = quota_pulse::max_snapshot_age_secs(
-            quota_pulse::read_settings().refresh_interval_sec,
-        );
+        let max_age =
+            quota_pulse::max_snapshot_age_secs(quota_pulse::read_settings().refresh_interval_sec);
         if saved.schema_version != 1 || !(0..=max_age).contains(&age) {
             return Err("Snapshot is stale. Waiting for background refresh.".to_owned());
         }
@@ -116,23 +120,37 @@ fn popup_listener(
         .truncate(false)
         .write(true)
         .open(path.with_extension("lock"))?;
-    match lock.try_lock() {
-        Ok(()) => {}
-        Err(std::fs::TryLockError::WouldBlock) => {
-            // Tiến trình đầu đã giữ khóa nhưng có thể đang tạo socket.
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-            loop {
-                match UnixStream::connect(&path) {
-                    Ok(mut socket) => {
-                        socket.write_all(command.as_bytes())?;
-                        return Ok(None);
-                    }
-                    Err(error) if std::time::Instant::now() >= deadline => return Err(error),
-                    Err(_) => std::thread::sleep(std::time::Duration::from_millis(20)),
+    // Popup thay thế phải đợi tiến trình cũ nhả khóa, tránh gửi lệnh cho chính nó.
+    if command.starts_with("relaunch") {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+        loop {
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(40));
                 }
+                Err(e) => return Err(e.into()),
             }
         }
-        Err(std::fs::TryLockError::Error(error)) => return Err(error),
+    } else {
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => {
+                // Tiến trình đầu đã giữ khóa nhưng có thể đang tạo socket.
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+                loop {
+                    match UnixStream::connect(&path) {
+                        Ok(mut socket) => {
+                            socket.write_all(command.as_bytes())?;
+                            return Ok(None);
+                        }
+                        Err(error) if std::time::Instant::now() >= deadline => return Err(error),
+                        Err(_) => std::thread::sleep(std::time::Duration::from_millis(20)),
+                    }
+                }
+            }
+            Err(std::fs::TryLockError::Error(error)) => return Err(error),
+        }
     }
     if command == "hide" {
         return Ok(None);
@@ -165,24 +183,36 @@ fn main() {
     {
         loop {
             let s = collect();
-            if let Err(e) = publish(&s) {
+            let result = publish(&s);
+            let sleep_sec = quota_pulse::read_settings().refresh_interval_sec;
+            if let Err(e) = result {
                 if args[0] != "--watch" || e.kind() != std::io::ErrorKind::WouldBlock {
                     eprintln!("Không ghi được snapshot: {e}");
                     std::process::exit(1)
                 }
-            } else if args[0] == "--snapshot" {
+            } else if args[0] == "--watch" {
+                watchdog::published(sleep_sec);
+            } else {
                 println!("{}", serde_json::to_string(&s).unwrap());
             }
             if args[0] != "--watch" {
                 return;
             }
-            let sleep_sec = quota_pulse::read_settings().refresh_interval_sec;
             std::thread::sleep(std::time::Duration::from_secs(sleep_sec));
         }
     }
     #[cfg(feature = "desktop")]
+    let hidden = args.first().is_some_and(|s| s == "--relaunch-hidden");
+    #[cfg(feature = "desktop")]
     let (_instance_lock, listener) = {
         let command = match args.first().map(String::as_str) {
+            Some("--upgrade-popup") => {
+                if restart::upgrade_popup().is_err() {
+                    std::process::exit(1);
+                }
+                return;
+            }
+            Some("--relaunch" | "--relaunch-hidden") => "relaunch",
             Some("--hide-popup") => "hide",
             Some("--toggle-popup") => "toggle",
             _ => "show",
@@ -197,6 +227,12 @@ fn main() {
         }
     };
     #[cfg(feature = "desktop")]
+    let mut context = tauri::generate_context!();
+    #[cfg(feature = "desktop")]
+    if hidden {
+        context.config_mut().app.windows[0].visible = false;
+    }
+    #[cfg(feature = "desktop")]
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             snapshot,
@@ -210,7 +246,7 @@ fn main() {
             use tauri::tray::TrayIconBuilder;
 
             let window = app.get_webview_window("main").unwrap();
-            if let (Ok(toggle_item), Ok(dock_item), Ok(sep), Ok(quit_item)) = (
+            if let (Ok(toggle_item), Ok(dock_item), Ok(sep), Ok(restart_item), Ok(quit_item)) = (
                 MenuItem::with_id(app, "toggle", "Show / Hide Popup", true, None::<&str>),
                 MenuItem::with_id(
                     app,
@@ -220,10 +256,13 @@ fn main() {
                     None::<&str>,
                 ),
                 PredefinedMenuItem::separator(app),
+                MenuItem::with_id(app, "restart", "Restart Quota Pulse", true, None::<&str>),
                 MenuItem::with_id(app, "quit", "Quit", true, None::<&str>),
             ) {
-                if let Ok(menu) = Menu::with_items(app, &[&toggle_item, &dock_item, &sep, &quit_item])
-                {
+                if let Ok(menu) = Menu::with_items(
+                    app,
+                    &[&toggle_item, &dock_item, &sep, &restart_item, &quit_item],
+                ) {
                     let dock_item_handle = dock_item.clone();
                     let mut builder = TrayIconBuilder::with_id("quota-pulse-tray")
                         .menu(&menu)
@@ -248,6 +287,7 @@ fn main() {
                                     let _ = handle.set_text(dock_menu_label(enabled));
                                 });
                             }
+                            "restart" => restart::requested(app.clone(), None),
                             "quit" => {
                                 app.exit(0);
                             }
@@ -267,7 +307,9 @@ fn main() {
                     let mut bytes = [0; 16];
                     if let Ok(n) = stream.read(&mut bytes) {
                         let command = std::str::from_utf8(&bytes[..n]).unwrap_or("");
-                        if command == "hide"
+                        if command == "upgrade" {
+                            restart::requested(window.app_handle().clone(), Some(stream));
+                        } else if command == "hide"
                             || (command == "toggle"
                                 && window.is_visible().unwrap_or(false)
                                 && !window.is_minimized().unwrap_or(false))
@@ -293,6 +335,6 @@ fn main() {
             }
             _ => {}
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("Không mở được widget");
 }

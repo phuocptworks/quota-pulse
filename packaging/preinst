@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+# So sánh trước khi dpkg thay file. Chỉ lưu tên thành phần, không đọc HOME.
+pending=/run/quota-pulse.pending
+rm -f "$pending"
+[ "$1" = upgrade ] || exit 0
+cd /usr
+changed=
+if ! sha256sum --status -c - <<'HASHES'
+@BINARY@
+HASHES
+then
+    changed=app-service
+elif ! sha256sum --status -c - <<'HASHES'
+@UNIT@
+HASHES
+then
+    changed=service
+fi
+if ! sha256sum --status -c - <<'HASHES'
+@WIDGET@
+HASHES
+then
+    changed=${changed:+$changed-}widget
+fi
+if [ -n "$changed" ]; then
+    printf '%s\n' "$changed" > "$pending"
+fi
