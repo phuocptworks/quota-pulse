@@ -68,9 +68,21 @@ if [ "$2" = "restart" ] && [ "$FAIL" = yes ]; then exit 1; fi
         old = lab / Path(prev).name
         subprocess.run(["dpkg-deb", "-x", prev, old], check=True)
         run(pre.replace(str(usr), str(old / "usr")), "upgrade", "0.1.1")
-        delta = pending.read_text().strip()
+        delta = pending.read_text().strip() if pending.exists() else ""
         print(Path(prev).name, "→", delta)
-        assert delta == ("app-service" if "+local1" in prev else "app-service-widget")
+        # So sánh nội dung thực vì hai bản cục bộ có thể dùng chung widget.
+        def changed(path):
+            previous = old / path.relative_to(root)
+            return not previous.is_file() or previous.read_bytes() != path.read_bytes()
+
+        parts = []
+        if changed(binary):
+            parts.append("app-service")
+        elif changed(unit):
+            parts.append("service")
+        if any(changed(widget / name) for name in ("extension.js", "model.mjs", "stylesheet.css", "metadata.json")):
+            parts.append("widget")
+        assert delta == "-".join(parts), (prev, delta, parts)
 
     def update(parts, session="wayland", active="yes"):
         return run(launcher, "--apply-update", parts, XDG_SESSION_TYPE=session, ACTIVE=active)

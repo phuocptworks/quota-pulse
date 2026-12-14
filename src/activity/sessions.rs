@@ -30,6 +30,9 @@ pub struct RecentSession {
     pub idle_seconds: u64,
     pub updated_at: String,
     pub cache_hit_percent: Option<f64>,
+    pub tokens_per_turn: Option<u64>,
+    pub tokens_per_hour: Option<f64>,
+    pub context_percent: Option<f64>,
     pub cold_risk: bool,
     pub subagent_count: usize,
     pub prompt_preview: Option<String>,
@@ -46,7 +49,7 @@ struct ParsedSession {
     model: Option<String>,
     prompt: Option<String>,
     last_event_at: Option<DateTime<Utc>>,
-    cache_hit_percent: Option<f64>,
+    usage: Vec<super::Event>,
     host: Option<String>,
 }
 
@@ -228,9 +231,15 @@ fn read_head_and_tail(path: &Path) -> Option<(Vec<u8>, Vec<u8>)> {
         return None;
     }
     let mut head = Vec::new();
+    // session_meta của Codex có thể chứa hướng dẫn dài hơn 8 KiB.
     let head_len = (len as usize).min(HEAD_BYTES);
     head.resize(head_len, 0);
     f.read_exact(&mut head).ok()?;
+    if len > HEAD_BYTES as u64 && !head.contains(&b'\n') {
+        use std::io::{BufRead, BufReader};
+        let rest = (&mut f).take(TAIL_BYTES - HEAD_BYTES as u64);
+        BufReader::new(rest).read_until(b'\n', &mut head).ok()?;
+    }
 
     if len <= TAIL_BYTES {
         let mut tail = Vec::new();
@@ -263,7 +272,7 @@ fn parse_session_file(provider: &str, path: &Path) -> Option<ParsedSession> {
     let mut model: Option<String> = None;
     let mut prompt: Option<String> = None;
     let mut last_event_at: Option<DateTime<Utc>> = None;
-    let mut cache_hit_percent: Option<f64> = None;
+    let mut usage = Vec::new();
     let mut host: Option<String> = None;
 
     if provider == "antigravity" {
@@ -330,6 +339,9 @@ fn parse_session_file(provider: &str, path: &Path) -> Option<ParsedSession> {
             }
         }
 
+        if let Some(e) = super::event(provider, &v) {
+            usage.push(e);
+        }
         match provider {
             "codex" => {
                 let kind = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
@@ -348,16 +360,6 @@ fn parse_session_file(provider: &str, path: &Path) -> Option<ParsedSession> {
                         if sub == "user_message" {
                             if let Some(p) = extract_codex_user_text(payload) {
                                 prompt = Some(p);
-                            }
-                        } else if sub == "token_count" {
-                            let u = &payload["info"]["last_token_usage"];
-                            if let (Some(inp), Some(cached)) = (
-                                u.get("input_tokens").and_then(|x| x.as_u64()),
-                                u.get("cached_input_tokens").and_then(|x| x.as_u64()),
-                            ) {
-                                if inp > 0 && cached <= inp {
-                                    cache_hit_percent = Some(cached as f64 * 100.0 / inp as f64);
-                                }
                             }
                         }
                     }
@@ -416,17 +418,6 @@ fn parse_session_file(provider: &str, path: &Path) -> Option<ParsedSession> {
                         {
                             model = Some(m.to_owned());
                         }
-                        let u = &v["message"]["usage"];
-                        if let (Some(inp), Some(cached), Some(created)) = (
-                            u.get("input_tokens").and_then(|x| x.as_u64()),
-                            u.get("cache_read_input_tokens").and_then(|x| x.as_u64()),
-                            u.get("cache_creation_input_tokens").and_then(|x| x.as_u64()),
-                        ) {
-                            let total_inp = inp.saturating_add(cached).saturating_add(created);
-                            if total_inp > 0 && cached <= total_inp {
-                                cache_hit_percent = Some(cached as f64 * 100.0 / total_inp as f64);
-                            }
-                        }
                     }
                     _ => {}
                 }
@@ -446,15 +437,6 @@ fn parse_session_file(provider: &str, path: &Path) -> Option<ParsedSession> {
                         if let Some(m) = v.get("model").and_then(|x| x.as_str()) {
                             model = Some(m.to_owned());
                         }
-                        if let (Some(inp), Some(cached)) = (
-                            v.get("input_tokens").and_then(|x| x.as_u64()),
-                            v.get("cache_read_tokens").and_then(|x| x.as_u64()),
-                        ) {
-                            let total_inp = inp.saturating_add(cached);
-                            if total_inp > 0 && cached <= total_inp {
-                                cache_hit_percent = Some(cached as f64 * 100.0 / total_inp as f64);
-                            }
-                        }
                     }
                     _ => {}
                 }
@@ -472,7 +454,7 @@ fn parse_session_file(provider: &str, path: &Path) -> Option<ParsedSession> {
         model,
         prompt,
         last_event_at,
-        cache_hit_percent,
+        usage,
         host,
     })
 }
@@ -706,6 +688,7 @@ pub fn collect_recent_sessions_for_home(
         };
 
         let subagent_count = subagent_counts.get(&key).copied().unwrap_or(0);
+        let metrics = super::activity_from_events(&provider, parsed.usage, now).temp_metrics;
         sessions.push(RecentSession {
             id: format!("{provider}:{}", parsed.session_id),
             provider,
@@ -715,7 +698,10 @@ pub fn collect_recent_sessions_for_home(
             step,
             idle_seconds: idle,
             updated_at: updated.to_rfc3339(),
-            cache_hit_percent: parsed.cache_hit_percent,
+            cache_hit_percent: metrics.cache_hit_percent,
+            tokens_per_turn: metrics.tokens_per_turn,
+            tokens_per_hour: metrics.tokens_per_hour,
+            context_percent: metrics.context_percent,
             cold_risk,
             subagent_count,
             prompt_preview: parsed.prompt,

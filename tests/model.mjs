@@ -59,7 +59,7 @@ const {
   pacingFraction,
   formatReset,
   formatIdle,
-  compactActivityLines,
+  snapshotIsFresh,
   compactTempLines,
 } = await import('../extension/model.mjs');
 
@@ -100,6 +100,30 @@ assert.equal(dockActorBounds({...background, get_transformed_size: () => [899, 0
 assert.deepEqual(dockActorBounds({...background, get_transformed_position: () => [-10.6, 1010.3],
     get_transformed_size: () => [899.4, 65.3]}), {x1: -11, x2: 889, y1: 1010, y2: 1076});
 console.log('Đạt kiểm tra vùng nền Dock và căn dọc cả hai widget');
+// Ubuntu 24.04, WhiteSur, icon 40 px. Cửa sổ tối đa hóa dừng trước nền Dock 1 px.
+const screen = {x: 0, y: 0, width: 1920, height: 1080};
+const whiteSur = {x1: 550, x2: 1370, y1: 1005, y2: 1071};
+function dockSlots(gap, minHeight = 44) {
+    const workArea = {...screen, y: 28, height: whiteSur.y1 - gap - 28};
+    return slotsForDock(screen, whiteSur, {workArea, minHeight});
+}
+for (const gap of [0, 1, 4, 6, 9]) {
+    const layout = splitPlacements(dockSlots(gap));
+    for (const widget of [layout.quota, layout.aux]) {
+        assert.equal(widget.y - (whiteSur.y1 - gap), Math.max(gap, 6));
+        assert.equal(widget.y + widget.height / 2, 1038);
+    }
+}
+assert.equal(dockSlots(1, 62).height, 62);
+assert.equal(dockSlots(1, 62).y, 1007);
+// Khi Dock tự ẩn, cửa sổ có thể phủ cả màn hình.
+assert.equal(slotsForDock(screen, whiteSur, {workArea: screen}).height, 66);
+const upperScreen = {...screen, y: -1080};
+const upperDock = slotsForDock(upperScreen, {...whiteSur, y1: -75, y2: -9},
+    {workArea: {...upperScreen, height: 1004}});
+assert.equal(upperDock.y, -70);
+assert.equal(upperDock.height, 56);
+console.log('Đạt kiểm tra khoảng cách với cửa sổ và tâm hai widget');
 // No bottom dock fallback keeps default 52px height and 14px bottom edge margin:
 const noDock = slotsForDock({x: 0, y: 0, width: 1920, height: 1080}, null);
 assert.equal(noDock.height, 52);
@@ -139,8 +163,6 @@ const t0 = Date.parse('2026-12-08T03:00:00Z');
 assert.equal(Math.round(pacingFraction('session', new Date(t0 + 2.5 * 3600 * 1000).toISOString(), 'left', t0)), 50);
 assert.equal(formatReset(new Date(t0 + 194 * 60000).toISOString(), 'countdown', t0), '3h14m');
 assert.equal(formatIdle(2507), '42m');
-assert(compactActivityLines('codex', {activity: {tempMetrics: {idleSeconds: 2507, coldRisk: true, cacheHitPercent: 29}}}).top.includes('COLD-RISK'));
-assert(compactTempLines({tempMetrics: {cacheHitPercent: 98, tokensPerTurn: 24700}}).bot.includes('24.7k'));
 const {compactSessionActivity} = await import('../extension/model.mjs');
 const mockSessions = [
     {provider: 'codex', title: 'demo-repo', status: 'cold_risk', coldRisk: true, idleSeconds: 600, promptPreview: 'Fix dock spacing', cacheHitPercent: 40, subagentCount: 0},
@@ -149,12 +171,46 @@ const mockSessions = [
 const liveDock = compactSessionActivity(mockSessions, {...DEFAULT_SETTINGS, showPromptPreview: true});
 assert.equal(liveDock.provider, 'claude');
 assert.equal(liveDock.working, true);
-assert(liveDock.top.includes('platform') && liveDock.top.includes('WORKING') && liveDock.top.includes('1/2'));
-assert(liveDock.bot.includes('Audit middleware') && liveDock.bot.includes('▸2'));
-const hiddenPromptDock = compactSessionActivity(mockSessions, {...DEFAULT_SETTINGS, showPromptPreview: false});
-assert(!hiddenPromptDock.bot.includes('Audit middleware') && hiddenPromptDock.bot.includes('CACHE 92%'));
-const fbDock = compactSessionActivity([], DEFAULT_SETTINGS, 'codex', {activity: {tempMetrics: {idleSeconds: 600, coldRisk: true}}});
-assert(fbDock.top.includes('COLD-RISK') && fbDock.count === 0);
+assert.equal(liveDock.top, 'platform');
+assert.equal(liveDock.bot, 'Claude · WORKING · 2/2');
+assert.equal(liveDock.session, mockSessions[1]);
+assert(!liveDock.bot.includes('Audit middleware'));
+const fbDock = compactSessionActivity([], DEFAULT_SETTINGS, 'codex', {activity: {tempMetrics: {idleSeconds: 600}}});
+assert(fbDock.top.includes('No recent sessions') && fbDock.count === 0);
+assert(fbDock.bot.includes('10m'));
+const waiting = {provider: 'codex', status: 'waiting', title: 'quota-pulse'};
+const active = {provider: 'codex', title: 'Căn chỉnh widget', status: 'working',
+    cacheHitPercent: 98, tokensPerTurn: 62600, tokensPerHour: 425600, contextPercent: 24.2};
+const sessions = [active, waiting, ...Array(8).fill(mockSessions[0])];
+const selected = compactSessionActivity(sessions);
+assert.equal(selected.top, 'Căn chỉnh widget');
+assert.equal(selected.bot, 'Codex · WORKING · 1/10');
+const hot = compactTempLines(selected.session);
+assert.equal(hot.top, 'HOT CACHE 98% · CTX 24.2%');
+assert.equal(hot.bot, 'BURN 62.6k tok/turn · ~425.6k/h');
+assert.equal(hot.warn, false);
+const other = {...active, title: 'B', cacheHitPercent: 0, tokensPerTurn: 0, tokensPerHour: null, contextPercent: null};
+const switched = compactSessionActivity([other, active]);
+assert.equal(switched.top, 'B');
+assert.equal(compactTempLines(switched.session).top, 'COLD CACHE 0%');
+assert.equal(compactTempLines(switched.session).bot, 'BURN 0 tok/turn');
+assert.equal(compactSessionActivity([waiting, active]).session, active);
+assert.equal(compactSessionActivity([waiting]).bot, 'Codex · WAITING · 1/1');
+assert.equal(compactSessionActivity([active, mockSessions[1]], {enabledProviders: ['claude']}).bot, 'Claude · WORKING · 1/1');
+assert.equal(compactSessionActivity([{...active, title: 'Codex', promptPreview: 'private'}]).top, 'Untitled session');
+assert.equal(compactSessionActivity(null).top, 'No fresh data');
+assert.equal(compactTempLines(fbDock.session).bot, 'BURN —');
+assert.equal(compactTempLines(compactSessionActivity(null).session).top, 'CACHE —');
+assert.equal(compactTempLines(mockSessions[1]).top, 'WARM CACHE 92%');
+assert.equal(compactTempLines(mockSessions[0]).state, 'COLD-RISK');
+assert.equal(compactTempLines({...active, cacheHitPercent: 40}).top, 'MIXED CACHE 40% · CTX 24.2%');
+assert.equal(compactTempLines({...active, cacheHitPercent: 95}).state, 'HOT');
+assert.equal(compactTempLines(active, {warmCachePercent: 99}).state, 'OK');
+assert.equal(compactTempLines({...active, contextPercent: 82}).warn, true);
+assert(!snapshotIsFresh(fixture, 180001));
+assert(!snapshotIsFresh({...fixture, updatedAt: new Date(31000).toISOString()}, 0));
+assert(snapshotIsFresh(fixture, 1000));
+console.log('Đạt kiểm tra tên phiên, trạng thái, cache và Burn theo từng phiên');
 const {resolveTempState} = await import('../extension/model.mjs');
 const customCfg = normalizeSettings({coldRiskMinutes: 15, warmCachePercent: 80, coldCachePercent: 90, contextWarnPercent: 70, lowQuotaPercent: 25});
 assert.equal(customCfg.coldRiskMinutes, 15);
@@ -177,4 +233,90 @@ assert.equal(q230.get('codex').windows.length, 1);
 const q430 = quotasFromSnapshot(snap430, t0, {...DEFAULT_SETTINGS, refreshIntervalSec: 180});
 assert.equal(q430.get('codex').stale, true);
 assert.equal(q430.get('codex').windows.length, 0);
-console.log('31 kiểm tra settings/split-dock/pacing/compact-lines/session-dock/alert-thresholds/ttl đạt');
+console.log('Đạt kiểm tra cài đặt, bố trí, ngưỡng cảnh báo và tuổi dữ liệu');
+
+// GNOME 46, nền WhiteSur đo ở 1920×1080. Khi đổi cạnh không đổi quotaSide.
+const {collapsedPlacement, dockOnMonitor} = await import('../extension/model.mjs');
+const edges = {
+    top: [{x1: 528, x2: 1391, y1: 32, y2: 98}, {x: 0, y: 107, width: 1920, height: 973}],
+    bottom: [whiteSur, {x: 0, y: 28, width: 1920, height: 968}],
+    left: [{x1: 12, x2: 78, y1: 115, y2: 994}, {x: 87, y: 28, width: 1833, height: 1052}],
+    right: [{x1: 1842, x2: 1908, y1: 115, y2: 994}, {x: 0, y: 28, width: 1833, height: 1052}],
+};
+for (const [edge, [bg, area]] of Object.entries(edges)) {
+    const vertical = edge === 'left' || edge === 'right';
+    for (const [x, y] of [[0, 0], [-1920, 186], [1920, -1080]]) {
+        const monitor = {...screen, x, y};
+        const box = {x1: x + bg.x1, x2: x + bg.x2, y1: y + bg.y1, y2: y + bg.y2};
+        assert(dockOnMonitor(box, monitor, edge));
+        for (const fixed of [true, false]) {
+            const workArea = fixed ? {...area, x: x + area.x, y: y + area.y} : monitor;
+            const layout = slotsForDock(monitor, box, {edge, workArea, panelBottom: y + 28});
+            assert.equal(layout.vertical, vertical);
+            const {quota, aux} = splitPlacements(layout);
+            const swapped = splitPlacements(layout, 'right');
+            assert.deepEqual(swapped.quota, aux);
+            assert.deepEqual(swapped.aux, quota);
+            for (const panel of [quota, aux]) {
+                assert(panel.x >= x && panel.x + panel.width <= x + screen.width);
+                assert(panel.y >= y + 28 && panel.y + panel.height <= y + screen.height);
+                assert.equal(sideAtPoint(layout, panel.x + panel.width / 2, panel.y + panel.height / 2), panel.side);
+                if (vertical) {
+                    assert.equal(panel.x, box.x1);
+                    assert.equal(panel.width, 66);
+                } else {
+                    assert.equal(panel.y, box.y1);
+                    assert.equal(panel.height, 66);
+                }
+            }
+            assert.equal(vertical ? box.y1 - quota.y - quota.height : box.x1 - quota.x - quota.width, 10);
+            assert.equal(vertical ? aux.y - box.y2 : aux.x - box.x2, 10);
+            const bar = collapsedPlacement(layout, 'left');
+            assert.equal(vertical ? bar.width : bar.height, 4);
+            assert.equal(placementForSide(layout, 'right').side, 'right');
+        }
+    }
+}
+for (const [edge, [bg, area]] of Object.entries(edges)) {
+    const dx = edge === 'left' ? -60 : edge === 'right' ? 60 : 0;
+    const dy = edge === 'top' ? -60 : edge === 'bottom' ? 60 : 0;
+    assert(!dockOnMonitor({x1: bg.x1 + dx, x2: bg.x2 + dx, y1: bg.y1 + dy, y2: bg.y2 + dy}, screen, edge));
+    if (edge === 'bottom') continue;
+    // Meta.Rectangle có thuộc tính trên prototype, không phải thuộc tính riêng.
+    const workArea = Object.create(area);
+    const full = dx ? {...bg, y1: 28, y2: 1080} : {...bg, x1: 0, x2: 1934};
+    assert(dockOnMonitor(full, screen, edge));
+    const row = slotsForDock(screen, full, {edge, workArea});
+    const {quota, aux} = splitPlacements(row);
+    assert(!row.vertical && quota.x + quota.width < aux.x);
+    for (const panel of [quota, aux]) {
+        assert(panel.x >= area.x && panel.y >= area.y);
+        assert(panel.x + panel.width <= area.x + area.width);
+        assert(panel.y + panel.height <= area.y + area.height);
+    }
+}
+const tinyTop = slotsForDock(screen, {...edges.top[0], y1: 28, y2: 60}, {edge: 'top', panelBottom: 28});
+assert.equal(tinyTop.y, 28);
+const tightLeft = slotsForDock(screen, edges.left[0], {edge: 'left', workArea: {...edges.left[1], x: 79}});
+assert.equal(tightLeft.y, 17);
+assert.equal(tightLeft.height, 56);
+assert.equal(selected.statusLabel, 'WORKING');
+console.log('Đạt kiểm tra bốn cạnh, màn hình lệch gốc, kéo đổi đầu, tự ẩn, thu gọn và Dock kéo dài');
+
+const {topDockInset} = await import('../extension/model.mjs');
+for (const [x, y] of [[1920, 0], [-1920, 186], [0, -1080], [0, 0]]) {
+    const monitor = {...screen, x, y};
+    const panel = {x1: x, x2: x + 1920, y1: y, y2: y + 28};
+    const dock = {x1: x + 556, x2: x + 1363, y1: y, y2: y + 79};
+    assert.equal(topDockInset(monitor, panel, dock), 28);
+    assert.equal(topDockInset(monitor, panel, {...dock, y1: y + 8}), 20);
+    const aligned = {...dock, y1: y + 28, y2: y + 107};
+    assert.equal(topDockInset(monitor, panel, aligned), 0);
+    assert.equal(topDockInset(monitor, panel, aligned, 28), 28);
+    assert.equal(topDockInset(monitor, {...panel, y2: y + 36}, aligned, 28), 36);
+    assert.equal(topDockInset(monitor, panel, {...aligned, y1: y + 56}, 28), 0);
+    assert.equal(topDockInset(monitor, {...panel, x2: x - 1}, dock), 0);
+    assert.equal(topDockInset(monitor, {...panel, y1: y + 1052, y2: y + 1080}, dock), 0);
+    assert.equal(topDockInset(monitor, null, dock), 0);
+}
+console.log('Đạt kiểm tra bù phần Dock trên chồng thanh GNOME và tránh bù hai lần');

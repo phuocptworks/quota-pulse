@@ -38,7 +38,7 @@ pub struct Activity {
     #[serde(default)]
     pub temp_metrics: TempMetrics,
 }
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct Event {
     at: DateTime<Utc>,
     input: u64,
@@ -116,17 +116,22 @@ pub fn read_log(provider: &str, path: &Path, now: DateTime<Utc>) -> Activity {
         if f.take(1024 * 1024).read_to_end(&mut bytes).is_err() {
             return Activity::default();
         }
-        let mut seen = std::collections::HashSet::new();
-        for line in bytes.split(|b| *b == b'\n').rev() {
+        for line in bytes.split(|b| *b == b'\n') {
             if let Ok(v) = serde_json::from_slice(line) {
                 if let Some(e) = event(provider, &v) {
-                    if e.at <= now && e.key.as_ref().is_none_or(|key| seen.insert(key.clone())) {
-                        events.push(e);
-                    }
+                    events.push(e);
                 }
             }
         }
     }
+    activity_from_events(provider, events, now)
+}
+
+fn activity_from_events(provider: &str, mut events: Vec<Event>, now: DateTime<Utc>) -> Activity {
+    // Một lượt có thể được ghi nhiều lần. Giữ bản cuối cùng hợp lệ theo thứ tự log.
+    let mut seen = std::collections::HashSet::new();
+    events.reverse();
+    events.retain(|e| e.at <= now && e.key.as_ref().is_none_or(|key| seen.insert(key.clone())));
     events.reverse();
     events.sort_by_key(|e| e.at);
     let Some(last) = events.last() else {

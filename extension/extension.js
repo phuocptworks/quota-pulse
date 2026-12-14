@@ -10,10 +10,13 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {
     DEFAULT_SETTINGS,
     adaptiveBorderRadius,
+    collapsedPlacement,
     compactSessionActivity,
     compactTempLines,
     dockActorBounds,
+    dockOnMonitor,
     focusState,
+    formatCompactTokens,
     formatReset,
     isPopupWindow,
     normalizeSettings,
@@ -22,8 +25,10 @@ import {
     providerForWindow,
     quotasFromSnapshot,
     sideAtPoint,
+    snapshotIsFresh,
     slotsForDock,
     splitPlacements,
+    topDockInset,
     visibleProviders,
 } from './model.mjs';
 
@@ -43,6 +48,11 @@ const PROVIDER_NAMES = {
     claude: 'Claude',
     codex: 'Codex',
     antigravity: 'Antigravity',
+};
+
+const DOCK_EDGES = {
+    [St.Side.TOP]: 'top', [St.Side.BOTTOM]: 'bottom',
+    [St.Side.LEFT]: 'left', [St.Side.RIGHT]: 'right',
 };
 
 const DRAG_THRESHOLD = 8;
@@ -70,6 +80,12 @@ export default class QuotaWidgetDock extends Extension {
 
         this._quotas = new Map();
         this._recentSessions = [];
+        this._slots = null;
+        this._quotaCompact = this._auxCompact = 0;
+        for (const actor of [this._indicator, this._auxIndicator])
+            actor.connect('notify::hover', () => {
+                if (this._slots?.vertical) this._queuePlacement();
+            });
         this._quotaWidth = 0;
         this._auxWidth = 0;
         this._layoutIdle = 0;
@@ -117,6 +133,7 @@ export default class QuotaWidgetDock extends Extension {
             [global.display, global.display.connect('notify::focus-window', () => this._onFocusChanged())],
             [global.display, global.display.connect('workareas-changed', () => this._queuePlacement())],
             [Main.layoutManager, Main.layoutManager.connect('monitors-changed', () => this._queuePlacement())],
+            [Main.layoutManager.panelBox, Main.layoutManager.panelBox.connect('notify::allocation', () => this._queuePlacement())],
             [Main.extensionManager, Main.extensionManager.connect('extension-state-changed', () => this._queuePlacement())],
             [themeContext, themeContext.connect('notify::scale-factor', () => this._queuePlacement())],
         ];
@@ -248,7 +265,9 @@ export default class QuotaWidgetDock extends Extension {
             return Clutter.EVENT_PROPAGATE;
         }
 
-        if (type === Clutter.EventType.MOTION) {
+        // Kéo nhanh có thể chỉ nhận được tọa độ đích ở sự kiện thả.
+        const released = type === Clutter.EventType.BUTTON_RELEASE && event.get_button() === 1;
+        if (type === Clutter.EventType.MOTION || released) {
             const [x, y] = event.get_coords();
             const allowDrag = this._drag.ctrlHeld || !this._settings.splitDock;
             if (allowDrag && !this._drag.started && Math.hypot(x - this._drag.x, y - this._drag.y) >= DRAG_THRESHOLD) {
@@ -266,10 +285,10 @@ export default class QuotaWidgetDock extends Extension {
                     }
                 }
             }
-            return Clutter.EVENT_STOP;
+            if (!released) return Clutter.EVENT_STOP;
         }
 
-        if (type === Clutter.EventType.BUTTON_RELEASE && event.get_button() === 1) {
+        if (released) {
             const wasDrag = this._drag.started;
             const panelWasVisible = this._drag.panelWasVisible;
             const newSide = wasDrag ? this._drag.side : null;
@@ -360,13 +379,13 @@ export default class QuotaWidgetDock extends Extension {
         try {
             const [, bytes] = this._snapshotFile.load_contents(null);
             const snapshot = JSON.parse(new TextDecoder().decode(bytes));
-            this._quotas = quotasFromSnapshot(snapshot, Date.now(), this._settings);
+            const now = Date.now();
+            this._quotas = quotasFromSnapshot(snapshot, now, this._settings);
             this._recentSessions = Array.isArray(snapshot?.recentSessions) ? snapshot.recentSessions : [];
+            if (!snapshotIsFresh(snapshot, now, this._settings)) this._recentSessions = null;
         } catch (_error) {
             this._quotas = new Map();
-            this._recentSessions = [];
-        this._quotaWidth = 0;
-        this._auxWidth = 0;
+            this._recentSessions = null;
         }
         this._render();
     }
@@ -375,6 +394,7 @@ export default class QuotaWidgetDock extends Extension {
         if (this._dock === dock) return;
         for (const [object, id] of this._dockSignals ?? [])
             object.disconnect(id);
+        this._restoreTopMargin();
         this._dock = dock;
         this._dockSignals = [];
         this._lastVisibleDockBounds = null;
@@ -390,6 +410,7 @@ export default class QuotaWidgetDock extends Extension {
             ]);
         }
         this._dockSignals.push([dock, dock.connect('destroy', () => {
+            this._topMargin = null;
             this._dock = null;
             this._dockSignals = [];
             this._lastVisibleDockBounds = null;
@@ -398,12 +419,38 @@ export default class QuotaWidgetDock extends Extension {
         })]);
     }
 
+    _restoreTopMargin() {
+        const saved = this._topMargin;
+        this._topMargin = null;
+        if (saved && saved.slider.margin_top === saved.base + saved.inset)
+            saved.slider.margin_top = saved.base;
+    }
+
+    _syncTopMargin(dock, monitor, panel) {
+        // Ubuntu Dock 90 có thể bỏ sót panel khi màn hình chính lệch gốc.
+        // Chỉnh lề của slider để GNOME dành đủ chỗ cho cả cửa sổ và Dock.
+        const slider = dock?._slider;
+        if (!slider || dock._position !== St.Side.TOP || !dock.has_style_class_name('fixed') ||
+            !panel || this._settings.showDockWidget === false) {
+            this._restoreTopMargin();
+            return;
+        }
+        if (slider.slide_x < 1 || !slider.has_allocation()) return;
+        const box = dockActorBounds(dock._box);
+        if (!box) return;
+        const saved = this._topMargin;
+        const current = slider.margin_top;
+        const applied = saved && current === saved.base + saved.inset ? saved.inset : 0;
+        const inset = topDockInset(monitor, panel, box, applied);
+        const base = current - applied;
+        this._topMargin = inset ? {slider, base, inset} : null;
+        if (inset !== applied) slider.margin_top = base + inset;
+    }
+
     _dockBounds(dock, monitor) {
         if (!dock) return null;
-        const bottom = monitor.y + monitor.height;
-        const key = `${monitor.x},${monitor.y},${monitor.width},${monitor.height}`;
-        const isVisibleOnMonitor = b =>
-            b && b.y2 > monitor.y && b.y1 < bottom && b.y2 <= bottom + 2;
+        const key = `${dock._position},${monitor.x},${monitor.y},${monitor.width},${monitor.height}`;
+        const isVisibleOnMonitor = b => dockOnMonitor(b, monitor, DOCK_EDGES[dock._position]);
 
         const bg = dockActorBounds(dock.dash?._background);
         if (isVisibleOnMonitor(bg)) {
@@ -488,11 +535,15 @@ export default class QuotaWidgetDock extends Extension {
         const dock = Main.layoutManager.uiGroup.get_children().find(actor =>
             actor.name === 'dashtodockContainer' &&
             actor.monitorIndex === Main.layoutManager.primaryIndex &&
-            actor._position === St.Side.BOTTOM);
+            DOCK_EDGES[actor._position]);
         this._watchDock(dock ?? null);
+        const edge = DOCK_EDGES[dock?._position];
         const workArea = Main.layoutManager.getWorkAreaForMonitor(Main.layoutManager.primaryIndex);
-        const minHeight = this._contentMinHeight();
-        this._slots = slotsForDock(monitor, this._dockBounds(dock, monitor), {workArea, minHeight});
+        const panel = dockActorBounds(Main.layoutManager.panelBox);
+        this._syncTopMargin(dock, monitor, panel);
+        const panelBottom = panel?.y2;
+        const minHeight = this._slots?.vertical ? 44 : this._contentMinHeight();
+        this._slots = slotsForDock(monitor, this._dockBounds(dock, monitor), {edge, workArea, panelBottom, minHeight});
 
         if (this._settings.showDockWidget === false) {
             this._indicator.hide();
@@ -502,51 +553,53 @@ export default class QuotaWidgetDock extends Extension {
 
         const ids = visibleProviders(this._focus, this._lastProvider, this._settings);
         const activeSide = this._drag?.side ?? this._settings.quotaSide;
-        const desiredQuotaWidth = 960;
-
         if (!ids.length) {
-            if (this._appliedRadius !== null) {
-                this._appliedRadius = null;
-                this._indicator.set_style(null);
-                this._auxIndicator.set_style(null);
-            }
-            const box = placementForSide(this._slots, activeSide, 120);
-            this._indicator.set_position(box.x, box.y + box.height - 4);
-            this._indicator.set_size(Math.min(box.width, 120), 4);
+            this._appliedRadius = null;
+            this._indicator.set_style(null);
+            this._auxIndicator.set_style(null);
+            const box = collapsedPlacement(this._slots, activeSide);
+            this._indicator.set_position(box.x, box.y);
+            this._indicator.set_size(box.width, box.height);
             this._indicator.show();
             this._auxIndicator.hide();
             return;
         }
 
         this._syncDockRadius(dock ?? null, this._slots.height);
-
-        let nextQWidth = 0;
-        let nextAWidth = 0;
-        if (this._settings.splitDock) {
-            const {quota, aux} = splitPlacements(this._slots, activeSide, desiredQuotaWidth);
-            nextQWidth = quota.width;
-            this._indicator.set_position(quota.x, quota.y);
-            this._indicator.set_size(quota.width, quota.height);
-            this._indicator.show();
-            if (aux) {
-                nextAWidth = aux.width;
-                this._auxIndicator.set_position(aux.x, aux.y);
-                this._auxIndicator.set_size(aux.width, aux.height);
-                this._auxIndicator.show();
-            } else {
-                this._auxIndicator.hide();
+        const {quota, aux} = this._settings.splitDock
+            ? splitPlacements(this._slots, activeSide)
+            : {quota: placementForSide(this._slots, activeSide)};
+        const place = (actor, box) => {
+            if (!box) {
+                actor.hide();
+                return {width: 0, compactHeight: 0};
             }
-        } else {
-            const box = placementForSide(this._slots, activeSide, desiredQuotaWidth);
-            nextQWidth = box.width;
-            this._indicator.set_position(box.x, box.y);
-            this._indicator.set_size(box.width, box.height);
-            this._indicator.show();
-            this._auxIndicator.hide();
-        }
-        if (this._quotaWidth !== nextQWidth || this._auxWidth !== nextAWidth) {
-            this._quotaWidth = nextQWidth;
-            this._auxWidth = nextAWidth;
+            // Sau khi kéo hoặc đổi cạnh, GNOME có thể giữ hover ở vị trí cũ.
+            // Kiểm tra cả vùng đang mở để vẫn đọc được khi di chuột vào trong.
+            let expand = false;
+            if (this._slots.vertical && actor.hover && !this._drag?.started) {
+                const [px, py] = global.get_pointer();
+                const span = Math.max(box.width, actor.width);
+                const start = edge === 'right' ? box.x + box.width - span : box.x;
+                expand = px >= start && px < start + span && py >= box.y && py < box.y + box.height;
+                if (!expand) actor.hover = false;
+            }
+            const room = edge === 'right' ? box.x + box.width - monitor.x : monitor.x + monitor.width - box.x;
+            const width = expand ? Math.min(620, room) : box.width;
+            const x = edge === 'right' ? box.x + box.width - width : box.x;
+            actor.set_position(x, box.y);
+            actor.set_size(width, box.height);
+            actor.show();
+            return {width, compactHeight: this._slots.vertical && !expand ? box.height : 0};
+        };
+        const q = place(this._indicator, quota);
+        const a = place(this._auxIndicator, aux);
+        if (this._quotaWidth !== q.width || this._auxWidth !== a.width ||
+            this._quotaCompact !== q.compactHeight || this._auxCompact !== a.compactHeight) {
+            this._quotaWidth = q.width;
+            this._auxWidth = a.width;
+            this._quotaCompact = q.compactHeight;
+            this._auxCompact = a.compactHeight;
             this._render();
         }
     }
@@ -563,41 +616,34 @@ export default class QuotaWidgetDock extends Extension {
 
         const ids = visibleProviders(this._focus, this._lastProvider, this._settings);
         if (!ids.length) {
+            this._indicator.remove_style_class_name('qw-vertical');
             this._indicator.add_style_class_name('quota-pulse-collapsed');
             return;
         }
         this._indicator.remove_style_class_name('quota-pulse-collapsed');
 
-        const renderQuotaTier = (tier) => {
-            this._indicator.destroy_all_children();
-            ids.forEach((id, idx) => {
-                if (idx > 0)
-                    this._indicator.add_child(new St.Widget({style_class: 'qw-sep', y_expand: true}));
-                this._indicator.add_child(this._quotaUnit(id, tier));
-            });
-        };
-        const maxW = this._quotaWidth || 0;
-        for (const tier of ['full', 'compact', 'ultra']) {
-            renderQuotaTier(tier);
-            if (maxW <= 0) break;
-            const [, natW] = this._indicator.get_preferred_width(-1);
-            if (natW <= maxW) break;
+        for (const [actor, compact] of [[this._indicator, this._quotaCompact], [this._auxIndicator, this._auxCompact]]) {
+            if (compact) actor.add_style_class_name('qw-vertical');
+            else actor.remove_style_class_name('qw-vertical');
         }
+        if (this._quotaCompact)
+            this._verticalQuota(ids);
+        else
+            this._horizontalQuota(ids);
 
         const leadId = ids[0];
         const leadProvider = this._quotas.get(leadId);
         const actInfo = compactSessionActivity(this._recentSessions, this._settings, leadId, leadProvider);
-        const tempInfo = compactTempLines(leadProvider?.activity, this._settings);
+        const temp = compactTempLines(actInfo.session, this._settings);
 
-        if ((this._auxWidth || 0) >= 440) {
+        if (this._auxCompact) {
+            this._verticalActivity(actInfo, temp);
+        } else if ((this._auxWidth || 0) >= 440) {
             this._auxIndicator.add_child(this._activityBlock(actInfo));
 
             this._auxIndicator.add_child(new St.Widget({style_class: 'qw-sep', y_expand: true}));
 
-            const rightLines = new St.BoxLayout({vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER, style_class: 'qw-act-lines'});
-            rightLines.add_child(label(tempInfo.top, tempInfo.warn ? 'qw-act-top qw-warn-text' : 'qw-act-top'));
-            rightLines.add_child(label(tempInfo.bot, 'qw-act-bot qw-muted'));
-            this._auxIndicator.add_child(rightLines);
+            this._auxIndicator.add_child(this._tempBlock(temp));
         } else {
             const isAct = this._settings.rightWidgetMode === 'activity';
             const pager = new St.Button({
@@ -613,12 +659,97 @@ export default class QuotaWidgetDock extends Extension {
             if (isAct) {
                 this._auxIndicator.add_child(this._activityBlock(actInfo));
             } else {
-                const lines = new St.BoxLayout({vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER, style_class: 'qw-act-lines'});
-                lines.add_child(label(tempInfo.top, tempInfo.warn ? 'qw-act-top qw-warn-text' : 'qw-act-top'));
-                lines.add_child(label(tempInfo.bot, 'qw-act-bot qw-muted'));
-                this._auxIndicator.add_child(lines);
+                this._auxIndicator.add_child(this._tempBlock(temp));
             }
         }
+    }
+
+    _horizontalQuota(ids) {
+        const renderQuotaTier = (tier) => {
+            this._indicator.destroy_all_children();
+            ids.forEach((id, idx) => {
+                if (idx > 0)
+                    this._indicator.add_child(new St.Widget({style_class: 'qw-sep', y_expand: true}));
+                this._indicator.add_child(this._quotaUnit(id, tier));
+            });
+        };
+        const maxW = this._quotaWidth || 0;
+        for (const tier of ['full', 'compact', 'ultra']) {
+            renderQuotaTier(tier);
+            if (maxW <= 0) break;
+            const [, natW] = this._indicator.get_preferred_width(-1);
+            if (natW <= maxW) break;
+        }
+    }
+
+    _stack(actor, rows) {
+        const stack = new St.BoxLayout({
+            vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER,
+            style_class: 'qw-stack',
+        });
+        for (const [text, tone] of rows)
+            stack.add_child(label(text, `qw-stack-line ${tone ?? ''}`));
+        actor.add_child(stack);
+    }
+
+    _verticalQuota(ids) {
+        const rows = [];
+        const capacity = Math.floor((this._quotaCompact - 10) / 14);
+        const perProvider = Math.floor(capacity / ids.length);
+        for (const id of ids.slice(0, capacity)) {
+            const windows = this._quotaWindows(id);
+            const code = PROVIDER_CODES[id];
+            const name = this._quotaWidth >= 54 && id !== 'antigravity' ? PROVIDER_NAMES[id] : code;
+            const tone = id === this._focus ? 'qw-live-text' : 'qw-muted';
+            if (perProvider > 1) rows.push([name, tone]);
+            if (!windows.length) {
+                rows.push([perProvider > 1 ? '—' : `${code} —`, tone]);
+                continue;
+            }
+            for (const w of windows.slice(0, perProvider >= 3 ? 2 : 1)) {
+                const remaining = Math.max(0, Math.min(100, w.percentRemaining));
+                const pct = Math.round(this._settings.usageDisplay === 'used' ? 100 - remaining : remaining);
+                const key = w.id === 'session' ? '5H' : w.id === 'weekly' ? 'WK' : String(w.id ?? '').slice(0, 2).toUpperCase();
+                const prefix = perProvider < 2 ? code : this._quotaWidth >= 54 ? key : '';
+                rows.push([prefix ? `${prefix} ${pct}%` : `${pct}%`, remaining < this._settings.lowQuotaPercent ? 'qw-pct-crit' : '']);
+            }
+        }
+        this._stack(this._indicator, rows);
+    }
+
+    _verticalActivity(info, temp) {
+        const rows = [];
+        const capacity = Math.floor((this._auxCompact - 10) / 14);
+        if (!info.session) {
+            this._stack(this._auxIndicator, [[info.top, 'qw-muted'], ['—']]);
+            return;
+        }
+        const s = info.session;
+        const state = temp.state === 'COLD-RISK' ? 'RISK' : temp.state === 'OK' ? 'MIXED'
+            : temp.state === 'READY' ? '—' : temp.state;
+        const status = info.statusLabel;
+        if (capacity >= 6) rows.push([info.top]);
+        if (capacity >= 3) rows.push([PROVIDER_CODES[info.provider], 'qw-muted']);
+        rows.push([status, info.working ? 'qw-live-text' : info.warn ? 'qw-warn-text' : '']);
+        const cache = Number.isFinite(s.cacheHitPercent) && s.cacheHitPercent >= 0 && s.cacheHitPercent <= 100 ? Math.round(s.cacheHitPercent) + '%' : '';
+        const tone = temp.warn ? 'qw-warn-text' : temp.state === 'HOT' ? 'qw-hot-text'
+            : temp.state === 'WARM' ? 'qw-warm-text' : '';
+        rows.push([state, tone]);
+        if (capacity >= 4 && cache) rows.push([cache]);
+        if (capacity >= 5 && Number.isFinite(s.tokensPerTurn) && s.tokensPerTurn >= 0) {
+            if (capacity >= 7) rows.push(['BURN', 'qw-muted']);
+            rows.push([formatCompactTokens(s.tokensPerTurn) + '/t']);
+        }
+        this._stack(this._auxIndicator, rows);
+    }
+
+    _tempBlock(temp) {
+        const lines = new St.BoxLayout({vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER, style_class: 'qw-act-lines'});
+        const tone = temp.warn ? 'qw-warn-text' : temp.state === 'HOT' ? 'qw-hot-text'
+            : temp.state === 'WARM' ? 'qw-warm-text' : '';
+        lines.add_child(label(temp.top, `qw-act-top ${tone}`));
+        lines.add_child(label(temp.bot, 'qw-act-bot qw-muted'));
+        return lines;
     }
 
     _activityBlock(actInfo) {
@@ -628,29 +759,27 @@ export default class QuotaWidgetDock extends Extension {
         box.add_child(label(glyph, badgeCls));
 
         const lines = new St.BoxLayout({vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER, style_class: 'qw-act-lines'});
-        const topCls = actInfo.working
-            ? 'qw-act-top qw-live-text'
-            : actInfo.warn
-                ? 'qw-act-top qw-warn-text'
-                : 'qw-act-top';
-        lines.add_child(label(actInfo.top, topCls));
-        lines.add_child(label(actInfo.bot, 'qw-act-bot qw-muted'));
+        const tone = actInfo.working ? 'qw-live-text' : actInfo.warn ? 'qw-warn-text' : 'qw-muted';
+        lines.add_child(label(actInfo.top, 'qw-act-top'));
+        lines.add_child(label(actInfo.bot, `qw-act-bot ${tone}`));
         box.add_child(lines);
         return box;
     }
 
+    _quotaWindows(id) {
+        const windows = this._quotas.get(id)?.windows;
+        return Array.isArray(windows) ? windows.filter(w => Number.isFinite(w?.percentRemaining)) : [];
+    }
+
     _quotaUnit(id, tier = 'full') {
         const wide = tier === 'full';
-        const quota = this._quotas.get(id);
         const unit = new St.BoxLayout({style_class: 'qw-unit', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         const markCls = id === this._focus ? 'qw-mark qw-mark-hot' : 'qw-mark';
         const nameText = wide ? (PROVIDER_NAMES[id] ?? id) : (PROVIDER_CODES[id] ?? id.toUpperCase().slice(0, 3));
         unit.add_child(label(nameText, wide ? `${markCls} qw-mark-wide` : markCls));
 
         const rows = new St.BoxLayout({vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER, style_class: 'qw-rows'});
-        const windows = Array.isArray(quota?.windows)
-            ? quota.windows.filter(w => Number.isFinite(w?.percentRemaining))
-            : [];
+        const windows = this._quotaWindows(id);
 
         if (!windows.length) {
             rows.add_child(label('No data', 'qw-act-top qw-muted'));

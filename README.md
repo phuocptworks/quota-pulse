@@ -10,14 +10,36 @@ Tracks **Codex**, **Claude**, and **Antigravity** side by side with the Ubuntu D
 
 ---
 
-## Features (v1)
+### Cài đặt trên Ubuntu 24.04 amd64, GNOME 46
 
-### Split GNOME Dock Widget
-- **Dual-panel dock layout:** Places **Quota** on one side of Ubuntu Dock (with pacing marker `│`) and **Agent Activity / Temp** on the other; hold `Ctrl` and drag to swap sides.
-- **Wide-screen aware:** Automatically expands on 27"+ displays to show full labels and side-by-side `Activity | Temp` panels without abbreviations.
-- **Agent Activity badges:** Highlights the most active session (`⬡` Codex, `✳` Claude, `✦` Antigravity) with status-colored borders (`WORKING`, `COLD-RISK`, `DONE`), idle time, optional prompt preview, and subagent count (`▸N`).
-- **3 built-in themes:** `obsidian`, `warm`, and `paper`, synced live to the GNOME extension via `Gio.FileMonitor`.
-- **Instant visibility toggle:** Hide or show the dock panels in 0 ms from the system tray (`Dock Widget: On / Off`) without reloading or disabling GNOME Shell extensions.
+1. Tải [gói Quota Pulse 0.1.3](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.3/quota-pulse_0.1.3_amd64.deb) và [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.3/SHA256SUMS.txt) vào cùng thư mục. Mở Terminal tại đó rồi chạy hai dòng sau.
+
+   ```bash
+   sha256sum -c SHA256SUMS.txt && sudo apt install ./quota-pulse_0.1.3_amd64.deb
+   echo "$XDG_SESSION_TYPE"
+   ```
+
+2. **Nạp widget lần đầu** theo kết quả của dòng thứ hai.
+   - **`wayland`** — Lưu công việc rồi đăng xuất và đăng nhập lại khi thuận tiện. Trong lúc chờ, vẫn có thể mở cửa sổ Quota Pulse.
+   - **`x11`** — Nhấn `Alt+F2`, gõ `r` rồi nhấn `Enter`.
+3. **Mở Quota Pulse** từ danh sách ứng dụng để khởi động dịch vụ và bật widget. Chỉ cần cài và đăng nhập các công cụ muốn theo dõi, gồm Codex, Claude Code hoặc Antigravity CLI (`agy`). Có thể chọn provider trong Settings.
+
+### Nâng cấp và khắc phục sự cố
+
+- **Nâng từ 0.1.2** bằng cùng lệnh cài đặt. Bản 0.1.3 thay đổi widget, nên cần làm bước 2 để thấy giao diện mới. Các thiết lập riêng được giữ lại.
+- **Chưa thấy widget** sau bước 3 thì kiểm tra **Dock Widget: On** trong menu khay và bật **Quota Pulse** trong **Extensions**. Có thể bật bằng `gnome-extensions enable quota-pulse@local` rồi kiểm tra bằng `gnome-extensions info quota-pulse@local`.
+- **Ứng dụng bị treo** thì chọn **Restart Quota Pulse** trong menu khay. Xem [cách khôi phục dịch vụ](packaging/README.md) và [ghi chú phát hành 0.1.3](docs/releases/v0.1.3.md).
+- **Dịch vụ nền** có thể tự phục hồi khi ngừng ghi dữ liệu mới. Tránh buộc dừng GNOME Shell hoặc nạp lại toàn bộ extension để xử lý lỗi ứng dụng.
+
+---
+
+## Features
+
+### Widget Ubuntu Dock
+
+- **Tự căn ở bốn cạnh.** Khi Dock nằm ngang, hai khung ở trái và phải. Khi Dock nằm dọc, hai khung ở trên và dưới, rê chuột để mở rộng. Giữ `Ctrl` và kéo một khung sang đầu kia để đổi chỗ.
+- **Quota** hiển thị hạn mức và thời gian đặt lại khi đủ chỗ. **Agent Activity** hiển thị tên phiên, provider và trạng thái. **Temp** theo dõi mức sử dụng cache, dung lượng context và Burn của chính phiên đó.
+- **Tùy chỉnh** trong Settings với ba giao diện `obsidian`, `warm` và `paper`. Có thể bật hoặc ẩn widget từ menu khay. Xem [chi tiết bố trí và cách tính Burn](extension/README.md).
 
 ### Vertical Desktop Popup (`400×680`, resizable)
 - **Overview:** Hero SVG Token Donut (`1D` / `7D` switch) plus 3 stacked provider cards with pacing forecast (`+X% ahead` / `-X% behind` / `on pace`) and expandable 3×2 **Temp** metric accordions (cache warmth & hit rate, idle & 5-minute cold-risk, `tokens/turn`, `tokens/hr`, context %, `pp/hr` quota burn).
@@ -48,27 +70,7 @@ Tracks **Codex**, **Claude**, and **Antigravity** side by side with the Ubuntu D
 
 ---
 
-## Installation (Ubuntu 24.04 amd64 · GNOME 46)
-
-### Install from `.deb`
-
-```bash
-sudo apt install -y ./target/package/quota-pulse_0.1.2_amd64.deb
-```
-
-On a **first-ever** install, log out and log back in (after saving your work) so GNOME Shell discovers `/usr/share/gnome-shell/extensions/quota-pulse@local`, then launch **Quota Pulse** from the Application Grid.
-
-> **GNOME safety note:** Never force-reload all extensions or kill GNOME Shell programmatically to test changes. On X11, you may manually reload GNOME Shell with `Alt+F2` → `r` → `Enter` when convenient.
-
-### Khởi động lại và nâng cấp từ 0.1.2
-
-- **Restart Quota Pulse** trong menu khay khởi động lại ứng dụng, dịch vụ nền và thử khởi tạo lại widget đang hoạt động. Popup giữ trạng thái hiện hoặc ẩn.
-- **Tự phục hồi** dùng watchdog của systemd khi ngừng ghi dữ liệu mới, kể cả khi popup đã đóng.
-- **Cập nhật bằng cùng gói .deb** chỉ nhắc nạp lại GNOME khi nội dung widget thay đổi và extension đang hoạt động. Nếu đang mở popup phiên bản trước 0.1.2, chọn **Quit** rồi mở lại một lần khi có thông báo.
-
-Xem [cơ chế khôi phục và kiểm tra gói cài](packaging/README.md).
-
-### Uninstall
+### Gỡ cài đặt
 
 ```bash
 gnome-extensions disable quota-pulse@local || true
@@ -88,7 +90,10 @@ cargo test --locked --no-default-features -j 2
 
 # GNOME extension model & JS syntax checks
 node tests/model.mjs
-node --check extension/extension.js extension/model.mjs ui/app.js ui/report.js
+node --input-type=module --check < extension/extension.js
+node --check extension/model.mjs
+node --check ui/app.js
+node --check ui/report.js
 
 # Build desktop binary and Debian package (.deb)
 ./packaging/deb.sh

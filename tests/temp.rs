@@ -408,11 +408,13 @@ fn recent_sessions_reads_all_three_providers_and_groups_subagents() {
     assert_eq!(cl.subagent_count, 1);
     assert_eq!(cl.prompt_preview.as_deref(), Some("Audit middleware tokens"));
     assert_eq!(cl.cache_hit_percent, Some(90.0));
+    assert_eq!(cl.tokens_per_turn, Some(1040));
 
     let ag = items.iter().find(|s| s.provider == "antigravity").unwrap();
     assert_eq!(ag.host.as_deref(), Some("Orca"));
     assert_eq!(ag.prompt_preview.as_deref(), Some("Build activity feed"));
     assert_eq!(ag.cache_hit_percent, Some(80.0));
+    assert_eq!(ag.tokens_per_turn, Some(1050));
 
     let cx = items.iter().find(|s| s.provider == "codex").unwrap();
     assert_eq!(cx.title, "Refactor Quota Engine");
@@ -423,6 +425,48 @@ fn recent_sessions_reads_all_three_providers_and_groups_subagents() {
     // A2: disabling prompt preview clears all prompt_preview entries before output
     quota_pulse::activity::apply_session_settings(&mut items, 300, false);
     assert!(items.iter().all(|s| s.prompt_preview.is_none()));
+}
+
+#[test]
+fn session_temp_stays_with_the_indexed_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join(".codex");
+    let logs = root.join("sessions");
+    std::fs::create_dir_all(&logs).unwrap();
+    let now = Utc::now();
+    let first = (now - chrono::Duration::seconds(61)).to_rfc3339();
+    let last = (now - chrono::Duration::seconds(1)).to_rfc3339();
+    let index = json!({"id":"thread-a", "thread_name":"Dock layout"});
+    std::fs::write(root.join("session_index.jsonl"), index.to_string()).unwrap();
+    let record = |time: &str, cached: u64, output: u64| {
+        json!({"timestamp":time, "type":"event_msg", "payload":{"type":"token_count",
+            "info":{"model_context_window":200,"last_token_usage":{
+                "input_tokens":100,"cached_input_tokens":cached,"output_tokens":output
+            }}}}).to_string()
+    };
+    let header = json!({"type":"session_meta","payload":{"id":"thread-a","instructions":"x".repeat(23000)}});
+    std::fs::write(
+        logs.join("a.jsonl"),
+        [header.to_string(), record(&first, 0, 5), record(&last, 98, 10)].join("\n"),
+    )
+    .unwrap();
+    std::fs::write(logs.join("b.jsonl"), record(&first, 25, 50)).unwrap();
+    let live = std::collections::HashSet::from(["codex"]);
+    let items = quota_pulse::activity::collect_recent_sessions_for_home(dir.path(), now, &live);
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].title, "Dock layout");
+    assert_eq!(items[0].status, "working");
+    assert_eq!(items[0].cache_hit_percent, Some(98.0));
+    assert_eq!(items[0].context_percent, Some(50.0));
+    assert_eq!(items[0].tokens_per_turn, Some(110));
+    assert_eq!(items[0].tokens_per_hour, Some(6600.0));
+    assert_eq!(items[1].tokens_per_turn, Some(150));
+    assert_eq!(items[1].cache_hit_percent, Some(25.0));
+    assert_eq!(items[1].tokens_per_hour, None);
+    let encoded = serde_json::to_value(&items[0]).unwrap();
+    assert_eq!(encoded["tokensPerTurn"], 110);
+    assert_eq!(encoded["tokensPerHour"], 6600.0);
+    assert_eq!(encoded["contextPercent"], 50.0);
 }
 
 #[test]

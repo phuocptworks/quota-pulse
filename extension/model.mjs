@@ -5,9 +5,11 @@ const MAX_WIDTH = 960;
 const AUX_MAX_WIDTH = 760;
 const EDGE_MARGIN = 14;
 const DOCK_GAP = 10;
+const WINDOW_GAP = 6;
 
 export const DEFAULT_SETTINGS = Object.freeze({
     schemaVersion: 1,
+    language: 'en',
     theme: 'obsidian',
     usageDisplay: 'left',
     resetDisplay: 'countdown',
@@ -74,6 +76,7 @@ export function normalizeSettings(raw = {}) {
         : DEFAULT_SETTINGS.lowQuotaPercent;
     return {
         schemaVersion: 1,
+        language: s.language === 'vi' ? 'vi' : 'en',
         theme,
         usageDisplay,
         resetDisplay,
@@ -133,12 +136,17 @@ export function providerForWindow(identifiers, title = '') {
     return terminalName.toLowerCase();
 }
 
-export function quotasFromSnapshot(snapshot, now = Date.now(), settings = DEFAULT_SETTINGS) {
-    if (snapshot?.schemaVersion !== 1) return new Map();
+export function snapshotIsFresh(snapshot, now = Date.now(), settings = DEFAULT_SETTINGS) {
+    if (snapshot?.schemaVersion !== 1) return false;
     const observed = Date.parse(snapshot?.updatedAt ?? '');
     const cfg = normalizeSettings(settings);
     const maxAgeMs = (cfg.refreshIntervalSec * 2 + 60) * 1000;
-    const expired = !Number.isFinite(observed) || now - observed > maxAgeMs || observed > now + 30000;
+    return Number.isFinite(observed) && now - observed <= maxAgeMs && observed <= now + 30000;
+}
+
+export function quotasFromSnapshot(snapshot, now = Date.now(), settings = DEFAULT_SETTINGS) {
+    if (snapshot?.schemaVersion !== 1) return new Map();
+    const expired = !snapshotIsFresh(snapshot, now, settings);
     return new Map(Object.entries(snapshot?.providerQuotas ?? {})
         .filter(([id]) => PREFERRED_PROVIDERS.includes(id))
         .map(([id, value]) => [id, expired ? {...value, stale: true, windows: [], activity: {}} : value]));
@@ -183,38 +191,77 @@ export function dockActorBounds(actor) {
     return x2 > x1 && y2 > y1 ? {x1, x2, y1, y2} : null;
 }
 
+// Đo từ hộp chứa icon, giữ nguyên khoảng đệm của theme. Trừ phần đã bù
+// trước khi tính lại để các lần cấp phát liên tiếp không làm Dock nhảy.
+export function topDockInset(monitor, panel, box, applied = 0) {
+    if (!panel || !box || panel.y1 !== monitor.y || panel.x2 <= box.x1 || panel.x1 >= box.x2)
+        return 0;
+    const originalTop = Math.max(monitor.y, box.y1 - applied);
+    return Math.max(0, panel.y2 - originalTop);
+}
+
+// Khi tự ẩn, Dock trượt ra ngoài theo trục vuông góc với cạnh màn hình.
+// Theme có thể làm Dock kéo dài vượt màn hình vài px dọc theo cạnh.
+export function dockOnMonitor(box, monitor, edge) {
+    if (!box || box.x2 <= monitor.x || box.y2 <= monitor.y ||
+        box.x1 >= monitor.x + monitor.width || box.y1 >= monitor.y + monitor.height)
+        return false;
+    return edge === 'left' || edge === 'right'
+        ? box.x1 >= monitor.x - 2 && box.x2 <= monitor.x + monitor.width + 2
+        : box.y1 >= monitor.y - 2 && box.y2 <= monitor.y + monitor.height + 2;
+}
+
+// Dùng chung một trục dọc theo Dock. Với Dock đứng, left/right trong cấu hình
+// lần lượt là đầu trên/dưới. Chỉ đổi sang tọa độ màn hình khi đặt actor.
 export function slotsForDock(monitor, dockBox, options = {}) {
-    const workArea = options?.workArea ?? null;
-    const areaX = Number.isFinite(workArea?.x) ? workArea.x : monitor.x;
-    const areaY = Number.isFinite(workArea?.y) ? workArea.y : monitor.y;
-    const areaWidth = Number.isFinite(workArea?.width) && workArea.width > 0 ? workArea.width : monitor.width;
-    const areaHeight = Number.isFinite(workArea?.height) && workArea.height > 0 ? workArea.height : monitor.height;
-    const areaBottom = areaY + areaHeight;
+    const area = options.workArea ?? monitor;
+    const edge = dockBox ? options.edge ?? 'bottom' : 'bottom';
+    const vertical = edge === 'left' || edge === 'right';
+    const leading = edge === 'top' || edge === 'left';
+    const margin = vertical ? 8 : EDGE_MARGIN;
+    const start = (vertical ? Math.max(area.y, options.panelBottom ?? monitor.y) : area.x) + margin;
+    const end = (vertical ? area.y + area.height : area.x + area.width) - margin;
+    const middle = Math.round((start + end) / 2);
+    const first = dockBox ? (vertical ? dockBox.y1 : dockBox.x1) : middle;
+    const last = dockBox ? (vertical ? dockBox.y2 : dockBox.x2) : middle;
+    const left = {start, end: Math.max(start, Math.min(end, first - DOCK_GAP))};
+    const right = {start: Math.min(end, Math.max(start, last + DOCK_GAP)), end};
+    const minLength = vertical ? 40 : MIN_WIDTH;
+    const areaStart = vertical ? area.x : area.y;
+    const areaEnd = areaStart + (vertical ? area.width : area.height);
+    const near = vertical ? dockBox?.x1 : dockBox?.y1;
+    const far = vertical ? dockBox?.x2 : dockBox?.y2;
 
-    const left = areaX + EDGE_MARGIN;
-    const right = areaX + areaWidth - EDGE_MARGIN;
-    const middle = Math.round((left + right) / 2);
-    const dockLeft = dockBox ? Math.min(right, Math.max(left, dockBox.x1 - DOCK_GAP)) : middle - DOCK_GAP;
-    const dockRight = dockBox ? Math.max(left, Math.min(right, dockBox.x2 + DOCK_GAP)) : middle + DOCK_GAP;
+    // Khi không đủ chỗ ở cả hai đầu, chừa chỗ cho Dock (kể cả khi tự ẩn)
+    // và các nút cửa sổ. Meta.Rectangle có thuộc tính không sao chép được bằng spread.
+    if ((vertical || edge === 'top') && Math.max(slotWidth(left), slotWidth(right)) < minLength) {
+        const x1 = edge === 'left' ? Math.max(area.x, far) : area.x;
+        const x2 = edge === 'right' ? Math.min(area.x + area.width, near) : area.x + area.width;
+        const width = Math.min(1100, x2 - x1);
+        const x = Math.round((x1 + x2 - width) / 2);
+        const row = slotsForDock(monitor, null, {minHeight: options.minHeight,
+            workArea: {x, y: area.y, width, height: area.height}});
+        if (edge === 'top') {
+            row.edge = edge;
+            row.y = row.fallbackY = Math.max(area.y, far) + DOCK_GAP;
+        }
+        return row;
+    }
 
-    const minH = Math.max(44, Math.round(Number.isFinite(options?.minHeight) ? options.minHeight : 44));
-    const maxH = Math.max(minH, Math.round(Number.isFinite(options?.maxHeight) ? options.maxHeight : 96));
-    const monitorBottom = monitor.y + monitor.height;
-    const height = dockBox
-        ? Math.max(minH, Math.min(maxH, Math.round(dockBox.y2 - dockBox.y1)))
-        : Math.max(minH, 52);
-
-    const dockCenter = dockBox ? (dockBox.y1 + dockBox.y2) / 2 : areaBottom - height / 2 - EDGE_MARGIN;
-    const minY = dockBox ? monitor.y : areaY;
-    const maxY = dockBox ? monitorBottom - height : areaBottom - height - EDGE_MARGIN;
-
-    return {
-        left: {start: left, end: dockLeft},
-        right: {start: dockRight, end: right},
-        y: Math.max(minY, Math.min(maxY, Math.round(dockCenter - height / 2))),
-        height,
-        fallbackY: Math.max(areaY + EDGE_MARGIN, Math.round((dockBox?.y1 ?? areaBottom) - DOCK_GAP - height)),
-    };
+    const minH = vertical ? 44 : Math.max(44, Math.round(options.minHeight ?? 44));
+    const maxH = Math.max(minH, Math.round(options.maxHeight ?? 96));
+    const gap = !dockBox ? 0 : leading ? areaStart - far : near - areaEnd;
+    const inset = gap >= 0 ? Math.max(0, WINDOW_GAP - gap) : 0;
+    const height = Math.max(minH, Math.min(maxH, dockBox ? far - near - 2 * inset : 52));
+    const center = dockBox ? (near + far) / 2 : areaEnd - height / 2 - EDGE_MARGIN;
+    const minY = !dockBox ? areaStart : vertical ? monitor.x :
+        edge === 'top' ? Math.max(monitor.y, options.panelBottom ?? monitor.y) : monitor.y;
+    const maxY = (!dockBox ? areaEnd - EDGE_MARGIN :
+        vertical ? monitor.x + monitor.width : monitor.y + monitor.height) - height;
+    const y = Math.max(minY, Math.min(maxY, Math.round(center - height / 2)));
+    const fallbackY = leading ? Math.max(areaStart, far) + DOCK_GAP :
+        Math.max(areaStart + EDGE_MARGIN, Math.round((near ?? areaEnd) - DOCK_GAP - height));
+    return {edge, vertical, left, right, minLength, height, y, fallbackY, middle};
 }
 
 function slotWidth(slot) {
@@ -223,49 +270,57 @@ function slotWidth(slot) {
 
 export function placementForSide(slots, side, preferredWidth = MAX_WIDTH) {
     const other = side === 'left' ? 'right' : 'left';
-    if (slotWidth(slots[side]) < MIN_WIDTH && slotWidth(slots[other]) >= MIN_WIDTH)
+    if (slotWidth(slots[side]) < slots.minLength && slotWidth(slots[other]) >= slots.minLength)
         side = other;
 
     const slot = slots[side];
     const avail = Math.floor(slotWidth(slot));
-    const width = Math.min(preferredWidth, avail);
-    if (avail >= MIN_WIDTH) {
-        const x = side === 'left' ? Math.max(slot.start, slot.end - width) : slot.start;
-        return {x, y: slots.y, width, height: slots.height, side};
+    if (avail >= slots.minLength) {
+        const length = Math.min(preferredWidth, avail, slots.vertical ? 160 : MAX_WIDTH);
+        const offset = side === 'left' ? slot.end - length : slot.start;
+        return slots.vertical
+            ? {x: slots.y, y: offset, width: slots.height, height: length, side}
+            : {x: offset, y: slots.y, width: length, height: slots.height, side};
     }
 
-    const fallbackWidth = Math.min(420, slots.right.end - slots.left.start);
-    const x = side === 'left' ? slots.left.start : slots.right.end - fallbackWidth;
-    return {x, y: slots.fallbackY, width: fallbackWidth, height: slots.height, side};
+    const width = Math.min(420, preferredWidth, Math.max(1, slots.right.end - slots.left.start));
+    const x = side === 'left' ? slots.left.start : slots.right.end - width;
+    return {x, y: slots.fallbackY, width, height: slots.height, side};
 }
 
 export function splitPlacements(slots, quotaSide = 'left', quotaDesiredWidth = MAX_WIDTH) {
-    const qSide = quotaSide === 'right' ? 'right' : 'left';
-    const aSide = qSide === 'left' ? 'right' : 'left';
-    const qAvail = Math.floor(slotWidth(slots[qSide]));
-    const aAvail = Math.floor(slotWidth(slots[aSide]));
-
-    const quota = placementForSide(slots, qSide, Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.min(qAvail, quotaDesiredWidth))));
+    const quota = placementForSide(slots, quotaSide, Math.max(slots.minLength, quotaDesiredWidth));
+    const side = quota.side === 'left' ? 'right' : 'left';
+    const avail = slotWidth(slots[side]);
     let aux = null;
-    if (aAvail >= 190 && quota.y === slots.y) {
-        const w = Math.min(AUX_MAX_WIDTH, aAvail);
-        const x = aSide === 'right' ? slots.right.start : Math.max(slots.left.start, slots.left.end - w);
-        aux = {x, y: slots.y, width: w, height: slots.height, side: aSide};
+    if (slots.vertical && avail >= slots.minLength) {
+        aux = placementForSide(slots, side);
+    } else if (!slots.vertical && avail >= 190 && quota.y === slots.y) {
+        const width = Math.min(AUX_MAX_WIDTH, avail);
+        const x = side === 'left' ? slots.left.end - width : slots.right.start;
+        aux = {x, y: slots.y, width, height: slots.height, side};
     }
     return {quota, aux};
 }
 
-export function sideAtPoint(slots, x, y) {
-    if (y >= slots.fallbackY && y <= slots.fallbackY + slots.height &&
-        x >= slots.left.start && x <= slots.right.end)
-        return x < (slots.left.start + slots.right.end) / 2 ? 'left' : 'right';
-    if (y < slots.y - 44 || y > slots.y + slots.height + 20)
-        return null;
+export function collapsedPlacement(slots, side) {
+    const box = placementForSide(slots, side, 120);
+    if (slots.vertical)
+        return {...box, width: 4, x: slots.edge === 'left' ? box.x : box.x + box.width - 4};
+    return {...box, height: 4, y: slots.edge === 'top' ? box.y : box.y + box.height - 4};
+}
 
+export function sideAtPoint(slots, x, y) {
+    const along = slots.vertical ? y : x;
+    const across = slots.vertical ? x : y;
+    if (!slots.vertical && across >= slots.fallbackY && across <= slots.fallbackY + slots.height &&
+        along >= slots.left.start && along <= slots.right.end)
+        return along < slots.middle ? 'left' : 'right';
+    if (across < slots.y - 44 || across > slots.y + slots.height + 44)
+        return null;
     for (const side of ['left', 'right']) {
         const slot = slots[side];
-        if (slotWidth(slot) >= MIN_WIDTH && x >= slot.start && x <= slot.end)
-            return side;
+        if (along >= slot.start && along <= slot.end) return side;
     }
     return null;
 }
@@ -333,6 +388,7 @@ export function resolveTempState(activity = {}, settings = DEFAULT_SETTINGS) {
         : m.coldRisk === true;
     if (coldRisk) return {state: 'COLD-RISK', warn: true, ctxWarn};
     if (Number.isFinite(m.cacheHitPercent)) {
+        if (m.cacheHitPercent >= Math.max(95, cfg.warmCachePercent)) return {state: 'HOT', warn: ctxWarn, ctxWarn};
         if (m.cacheHitPercent >= cfg.warmCachePercent) return {state: 'WARM', warn: ctxWarn, ctxWarn};
         if (m.cacheHitPercent < cfg.coldCachePercent) return {state: 'COLD', warn: true, ctxWarn};
         return {state: 'OK', warn: ctxWarn, ctxWarn};
@@ -344,21 +400,8 @@ export function resolveTempState(activity = {}, settings = DEFAULT_SETTINGS) {
     };
 }
 
-export function compactActivityLines(id, provider = {}, nowMs = Date.now(), settings = DEFAULT_SETTINGS) {
-    const label = id === 'claude' ? 'Claude' : id === 'codex' ? 'Codex' : 'Antigravity';
-    const act = provider?.activity ?? {};
-    const m = act.tempMetrics ?? {};
-    const idle = formatIdle(m.idleSeconds);
-    const {state, warn: cold} = resolveTempState(act, settings);
-    const lastMs = Date.parse(act.lastEventAt ?? '');
-    const timeStr = Number.isFinite(lastMs)
-        ? new Date(lastMs).toLocaleTimeString('vi-VN', {hour: '2-digit', minute: '2-digit'})
-        : 'No data';
-    const cache = Number.isFinite(m.cacheHitPercent) ? `CACHE ${Math.round(m.cacheHitPercent)}%` : 'CACHE —';
-    const ctx = Number.isFinite(m.contextPercent) ? `CTX ${Math.round(m.contextPercent * 10) / 10}%` : '';
-    const top = `${label} · ${state} · ${timeStr}`;
-    const bot = [`IDLE ${idle}`, cache, ctx].filter(Boolean).join(' · ');
-    return {top, bot, warn: cold};
+function providerName(id) {
+    return id === 'claude' ? 'Claude' : id === 'codex' ? 'Codex' : 'Antigravity';
 }
 
 function clipText(str, max = 34) {
@@ -368,29 +411,32 @@ function clipText(str, max = 34) {
 }
 
 export function compactSessionActivity(sessions = [], settings = DEFAULT_SETTINGS, fallbackId = 'codex', fallbackProvider = {}) {
-    const enabled = Array.isArray(settings?.enabledProviders) && settings.enabledProviders.length
-        ? settings.enabledProviders
-        : DEFAULT_SETTINGS.enabledProviders;
+    const cfg = normalizeSettings(settings);
     const list = Array.isArray(sessions)
-        ? sessions.filter(s => s && enabled.includes(s.provider))
+        ? sessions.filter(s => s && cfg.enabledProviders.includes(s.provider))
         : [];
-
-    if (!list.length) {
-        const fb = compactActivityLines(fallbackId, fallbackProvider, Date.now(), settings);
+    const vi = cfg.language === 'vi';
+    if (sessions === null) {
         return {
-            provider: fallbackId,
-            status: fb.warn ? 'cold_risk' : 'idle',
-            top: fb.top,
-            bot: fb.bot,
-            warn: fb.warn,
-            working: false,
-            count: 0,
+            provider: fallbackId, status: 'idle', count: 0, warn: true, working: false,
+            top: vi ? 'Thiếu dữ liệu mới' : 'No fresh data',
+            bot: vi ? 'Kiểm tra lần cập nhật cuối' : 'Check last update',
+        };
+    }
+    if (!list.length) {
+        const idle = fallbackProvider?.activity?.tempMetrics?.idleSeconds;
+        return {
+            provider: fallbackId, status: 'idle', count: 0, warn: false, working: false,
+            top: vi ? 'Chưa có phiên gần đây' : 'No recent sessions',
+            bot: Number.isFinite(idle)
+                ? [providerName(fallbackId), vi ? `Lần cuối cách đây ${formatIdle(idle)}` : `Last event ${formatIdle(idle)} ago`].join(' · ')
+                : providerName(fallbackId),
         };
     }
 
-    const cfg = normalizeSettings(settings);
     const coldSecs = cfg.coldRiskMinutes * 60;
-    const primary = list.find(s => s.status === 'working' || s.status === 'waiting') ?? list[0];
+    // Producer xếp phiên đang chạy và mới cập nhật nhất lên đầu.
+    const primary = list.find(s => s.status === 'working') ?? list.find(s => s.status === 'waiting') ?? list[0];
     let effectiveStatus = primary.status || 'idle';
     const liveColdRisk = Number.isFinite(primary.idleSeconds)
         ? primary.idleSeconds > coldSecs
@@ -398,59 +444,44 @@ export function compactSessionActivity(sessions = [], settings = DEFAULT_SETTING
     if (effectiveStatus === 'idle' && liveColdRisk) effectiveStatus = 'cold_risk';
     else if (effectiveStatus === 'cold_risk' && !liveColdRisk) effectiveStatus = 'idle';
 
-    const stTag = effectiveStatus === 'working' ? 'WORKING'
+    const name = providerName(primary.provider);
+    const title = clipText(primary.title, 64);
+    const top = title && title.toLowerCase() !== name.toLowerCase()
+        ? title : (vi ? 'Phiên chưa đặt tên' : 'Untitled session');
+    const status = effectiveStatus === 'working' ? 'WORKING'
         : effectiveStatus === 'waiting' ? 'WAITING'
-        : effectiveStatus === 'cold_risk' ? 'COLD-RISK'
-        : effectiveStatus === 'completed' ? 'DONE'
-        : 'IDLE';
-    const title = clipText(primary.title || primary.provider, 24);
-    const countTag = list.length > 1 ? ` · 1/${list.length}` : '';
-    const top = `${title} · ${stTag}${countTag}`;
-
-    const idleStr = Number.isFinite(primary.idleSeconds)
-        ? (primary.idleSeconds < 60 ? 'now' : formatIdle(primary.idleSeconds))
-        : '—';
-    const subTag = primary.subagentCount > 0 ? ` · ▸${primary.subagentCount}` : '';
-    const cacheTag = Number.isFinite(primary.cacheHitPercent) ? `CACHE ${Math.round(primary.cacheHitPercent)}%` : '';
-    const showPrompt = settings?.showPromptPreview !== false;
-
-    let bot;
-    if (showPrompt && primary.promptPreview) {
-        bot = `${idleStr} · ${clipText(primary.promptPreview, 34)}${subTag}`;
-    } else {
-        const prov = primary.provider === 'claude' ? 'Claude' : primary.provider === 'codex' ? 'Codex' : 'Anti';
-        const parts = [prov, primary.model ? clipText(primary.model, 16) : '', idleStr, cacheTag].filter(Boolean);
-        bot = `${parts.join(' · ')}${subTag}`;
-    }
-
+        : effectiveStatus === 'completed' ? 'DONE' : 'IDLE';
+    const position = list.indexOf(primary) + 1;
     return {
         provider: primary.provider,
         status: effectiveStatus,
+        statusLabel: status,
         top,
-        bot,
-        warn: effectiveStatus === 'cold_risk' || liveColdRisk,
+        bot: `${name} · ${status} · ${position}/${list.length}`,
+        warn: effectiveStatus === 'waiting',
         working: effectiveStatus === 'working',
         count: list.length,
+        session: primary,
     };
 }
 
-export function compactTempLines(activity = {}, settings = DEFAULT_SETTINGS) {
-    const m = activity?.tempMetrics ?? {};
-    const resolved = resolveTempState(activity, settings);
-    const hasAny = Number.isFinite(m.idleSeconds) || Number.isFinite(m.cacheHitPercent) || m.coldRisk === true || Boolean(activity?.temp);
-    const state = hasAny ? resolved.state : 'NO DATA';
-    const cold = hasAny ? resolved.warn : false;
-    const cache = Number.isFinite(m.cacheHitPercent) ? `${Math.round(m.cacheHitPercent)}%` : '—';
-    const ctx = Number.isFinite(m.contextPercent) ? `${Math.round(m.contextPercent * 10) / 10}%` : '—';
-    const tok = formatCompactTokens(m.tokensPerTurn);
-    const rates = m.quotaBurnPerHour ?? {};
-    const sBurn = Number.isFinite(rates.session) ? (Math.round(rates.session * 10) / 10) : '—';
-    const wBurn = Number.isFinite(rates.weekly) ? (Math.round(rates.weekly * 10) / 10) : '—';
-    return {
-        top: `${state} · CACHE ${cache} · CTX ${ctx}`,
-        bot: `BURN ${sBurn}/${wBurn} PP/H · ${tok}/TURN`,
-        warn: cold,
-    };
+// Chỉ dùng mẫu token thuộc phiên mang tên ở bên trái. Quota theo tài khoản
+// có thể bao gồm nhiều phiên đồng thời nên không dùng để suy ra Burn của phiên.
+export function compactTempLines(session, settings = DEFAULT_SETTINGS) {
+    const valid = n => Number.isFinite(n) && n >= 0;
+    const percent = n => valid(n) && n <= 100 ? n : null;
+    const hit = percent(session?.cacheHitPercent);
+    const ctx = percent(session?.contextPercent);
+    const metrics = {...session, cacheHitPercent: hit, contextPercent: ctx};
+    const {state, warn} = resolveTempState({tempMetrics: metrics}, settings);
+    const label = state === 'COLD-RISK' ? 'COLD-RISK'
+        : hit === null ? 'CACHE —'
+        : state === 'OK' ? 'MIXED CACHE' : `${state} CACHE`;
+    const cache = hit === null ? label : `${label} ${Math.round(hit * 10) / 10}%`;
+    const context = ctx === null ? '' : ` · CTX ${Math.round(ctx * 10) / 10}%`;
+    const turn = valid(session?.tokensPerTurn) ? `${formatCompactTokens(session.tokensPerTurn)} tok/turn` : '—';
+    const rate = valid(session?.tokensPerHour) ? ` · ~${formatCompactTokens(session.tokensPerHour)}/h` : '';
+    return {top: cache + context, bot: `BURN ${turn}${rate}`, warn, state};
 }
 
 export function tempRows(activity = {}) {
