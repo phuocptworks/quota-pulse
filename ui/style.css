@@ -555,6 +555,12 @@ body {
   padding: 2px 0;
 }
 
+.p-stale-note {
+  font-size: 10px;
+  color: var(--accent);
+  padding: 0 0 2px;
+}
+
 /* Report */
 .report-form {
   display: flex;

@@ -110,7 +110,7 @@ Bấm Đóng (`×`) hoặc Thu nhỏ (`—`) đều thu gọn popup xuống khay
 | **Claude** | Đọc OAuth token cục bộ từ `~/.claude/.credentials.json` (hoặc `$CLAUDE_CONFIG_DIR`) để gọi `https://api.anthropic.com/api/oauth/usage` | Session JSONL và `subagents/` trong `~/.claude/projects/` |
 | **Antigravity** | Chỉ chạy CLI chính thức `agy -p "/usage" --output-format json` | Log trajectory/brain trong `~/.gemini/antigravity/brain` và `~/.config/orca/agy-sessions/*/brain` |
 
-App chạy hoàn toàn trên máy, không có tài khoản, backend cloud hay telemetry. Với Claude, chỉ cần đăng nhập Claude Code (`claude`) một lần; app đọc token cục bộ trong RAM để hỏi hạn mức (`User-Agent: claude-code/2.1.69` để tránh HTTP 429) và không ghi log hay gửi token đi đâu.
+App chạy hoàn toàn trên máy, không có tài khoản, backend cloud hay telemetry. Với Claude, chỉ cần đăng nhập Claude Code (`claude`) một lần; app đọc token cục bộ trong RAM để hỏi hạn mức (khớp `User-Agent: claude-code/<version>` của máy để tránh HTTP 429) và không ghi log hay gửi token đi đâu.
 
 Với Antigravity, app chỉ gọi `AGY_CLI_DISABLE_AUTO_UPDATE=true agy -p "/usage" --output-format json`. Chạy được cả khi đóng app Antigravity, không đụng Google OAuth token, không gọi thẳng Google cloud và không gắn CDP debugger (xem [docs/antigravity-cli.md](docs/antigravity-cli.md)).
 

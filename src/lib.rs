@@ -56,12 +56,20 @@ pub fn max_snapshot_age_secs(refresh_interval_sec: u64) -> i64 {
 }
 pub fn collect() -> Snapshot {
     let now = chrono::Utc::now();
+    let claude_activity = activity::read("claude");
     let mut providers: BTreeMap<String, Provider> = BTreeMap::new();
     providers.insert("codex".into(), providers::codex::read());
-    providers.insert("claude".into(), providers::claude::read());
+    providers.insert(
+        "claude".into(),
+        providers::claude::read_with_activity(&claude_activity, now),
+    );
     providers.insert("antigravity".into(), providers::antigravity::read());
     for (id, provider) in &mut providers {
-        provider.activity = activity::read(id);
+        provider.activity = if id == "claude" {
+            claude_activity.clone()
+        } else {
+            activity::read(id)
+        };
     }
     if let Some(previous) = read_snapshot() {
         for (id, provider) in &mut providers {

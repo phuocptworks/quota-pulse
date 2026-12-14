@@ -110,7 +110,7 @@ Closing (`×`) or minimizing (`—`) sends the popup to the Ubuntu AppIndicator 
 | **Claude** | Reads local OAuth access token from `~/.claude/.credentials.json` (or `$CLAUDE_CONFIG_DIR`) and calls `https://api.anthropic.com/api/oauth/usage` | Session JSONL and `subagents/` under `~/.claude/projects/` |
 | **Antigravity** | Runs official CLI `agy -p "/usage" --output-format json` only | Trajectory/brain logs under `~/.gemini/antigravity/brain` and `~/.config/orca/agy-sessions/*/brain` |
 
-Quota Pulse runs entirely on your machine with no account system, backend, or telemetry. For Claude, sign in once with Claude Code (`claude`); Quota Pulse reads the CLI's local token in memory only to query usage (`User-Agent: claude-code/2.1.69` to avoid HTTP 429) and never logs, caches, or uploads it.
+Quota Pulse runs entirely on your machine with no account system, backend, or telemetry. For Claude, sign in once with Claude Code (`claude`); Quota Pulse reads the CLI's local token in memory only to query usage (matching the local `claude-code/<version>` User-Agent to avoid HTTP 429) and never logs, caches, or uploads it.
 
 For Antigravity, it only invokes `AGY_CLI_DISABLE_AUTO_UPDATE=true agy -p "/usage" --output-format json`. It works even when the Antigravity app is closed, never touches Google OAuth tokens, never calls Google cloud endpoints directly, and never attaches CDP debuggers (see [docs/antigravity-cli.md](docs/antigravity-cli.md)).
 

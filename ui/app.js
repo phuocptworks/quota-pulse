@@ -467,6 +467,9 @@ function buildProviderCard(id, p) {
     const srcHint = id === 'antigravity' ? 'CLI agy /usage' : t('providerQuotaSrc');
     body.append(el('div', 'p-empty', t('quotaNoData', p.error || srcHint)));
   } else {
+    if (p.stale && p.error) {
+      body.append(el('div', 'p-stale-note', p.error));
+    }
     for (const w of windows) {
       const rem = Math.max(0, Math.min(100, w.percentRemaining));
       const usedMode = settings.usageDisplay === 'used';
