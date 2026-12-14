@@ -4,91 +4,125 @@
 
 # Quota Pulse
 
-At-a-glance AI coding quota, session telemetry, and agent activity monitor for **Ubuntu 24.04 (GNOME 46)** — built with Rust, Tauri 2, and a native GNOME Shell extension.
+<p align="center">
+  <strong>English</strong> · <a href="README.vi.md">Tiếng Việt</a>
+</p>
 
-Tracks **Codex**, **Claude**, and **Antigravity** side by side with the Ubuntu Dock so you can check remaining quota, burn pacing, cache warmth, and active agent sessions without opening a terminal.
+Desktop and Ubuntu Dock monitor for AI coding quotas, token burn, and active agent sessions on **Ubuntu 24.04 (GNOME 46)**. Written in Rust with Tauri 2 and a native GNOME Shell extension.
+
+It tracks **Codex**, **Claude**, and **Antigravity** right next to your Dock so you can check remaining quota, burn rate, cache warmth, and running sessions without opening a terminal.
 
 ---
 
-### Cài đặt trên Ubuntu 24.04 amd64, GNOME 46
+## Installation (Ubuntu 24.04 amd64, GNOME 46)
 
-1. Tải [gói Quota Pulse 0.1.4](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.4/quota-pulse_0.1.4_amd64.deb) và [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.4/SHA256SUMS.txt) vào cùng thư mục. Mở Terminal tại đó rồi chạy hai dòng sau.
+1. Download [quota-pulse_0.1.4_amd64.deb](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.4/quota-pulse_0.1.4_amd64.deb) and [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.4/SHA256SUMS.txt) into the same folder. Open a terminal there and run:
 
    ```bash
    sha256sum -c SHA256SUMS.txt && sudo apt install ./quota-pulse_0.1.4_amd64.deb
    echo "$XDG_SESSION_TYPE"
    ```
 
-2. **Nạp widget lần đầu** theo kết quả của dòng thứ hai.
-   - **`wayland`** — Lưu công việc rồi đăng xuất và đăng nhập lại khi thuận tiện. Trong lúc chờ, vẫn có thể mở cửa sổ Quota Pulse.
-   - **`x11`** — Nhấn `Alt+F2`, gõ `r` rồi nhấn `Enter`.
-3. **Mở Quota Pulse** từ danh sách ứng dụng để khởi động dịch vụ và bật widget. Chỉ cần cài và đăng nhập các công cụ muốn theo dõi, gồm Codex, Claude Code hoặc Antigravity CLI (`agy`). Có thể chọn provider trong Settings.
+2. Load the Dock widget according to what `echo "$XDG_SESSION_TYPE"` printed:
+   - **`wayland`**: save your work, then log out and log back in when convenient. The popup window still works while you wait.
+   - **`x11`**: press `Alt+F2`, type `r`, and hit `Enter`.
 
-### Nâng cấp và khắc phục sự cố
+3. Open **Quota Pulse** from your app launcher. This starts the background service and enables the Dock widget. Make sure you have installed and signed in to the tools you want to monitor (Codex, Claude Code, or Antigravity CLI `agy`), then pick your providers in **Settings**.
 
-- **Nâng từ 0.1.3** bằng cùng lệnh cài đặt. Bản 0.1.4 thay đổi widget, nên cần làm bước 2 để thấy giao diện mới. Các thiết lập riêng được giữ lại.
-- **Chưa thấy widget** sau bước 3 thì kiểm tra **Dock Widget: On** trong menu khay và bật **Quota Pulse** trong **Extensions**. Có thể bật bằng `gnome-extensions enable quota-pulse@local` rồi kiểm tra bằng `gnome-extensions info quota-pulse@local`.
-- **Ứng dụng bị treo** thì chọn **Restart Quota Pulse** trong menu khay. Xem [cách khôi phục dịch vụ](packaging/README.md) và [ghi chú phát hành 0.1.4](docs/releases/v0.1.4.md).
-- **Dịch vụ nền** có thể tự phục hồi khi ngừng ghi dữ liệu mới. Tránh buộc dừng GNOME Shell hoặc nạp lại toàn bộ extension để xử lý lỗi ứng dụng.
+---
+
+## Upgrading (from `0.1.0` to `0.1.3`)
+
+- **If you installed a `.deb` package (`0.1.0` to `0.1.3`):** Run the same `sha256sum` + `sudo apt install` command from Step 1 to upgrade in place. Your existing settings stay intact. Because `0.1.4` changes the Dock widget, run Step 2 afterward so GNOME loads the updated extension.
+- **If you built `0.1.0` manually into `~/.local/`:** Remove the old user-space binary and extension first so they do not override the `.deb` files under `/usr/`:
+
+  ```bash
+  gnome-extensions disable quota-pulse@local || true
+  systemctl --user disable --now quota-pulse.service || true
+  rm -rf ~/.local/share/gnome-shell/extensions/quota-pulse@local ~/.local/bin/quota-pulse
+  ```
+
+  After that, install `quota-pulse_0.1.4_amd64.deb` and reload GNOME Shell as in Step 1 and Step 2.
+
+---
+
+## Troubleshooting
+
+If the widget does not show up after Step 3, check **Dock Widget: On** in the tray menu and make sure **Quota Pulse** is turned on in the **Extensions** app. You can also check from a terminal:
+
+```bash
+gnome-extensions enable quota-pulse@local
+gnome-extensions info quota-pulse@local
+```
+
+If the popup freezes, click **Restart Quota Pulse** in the tray menu. More details are in [packaging/README.md](packaging/README.md) and [docs/releases/v0.1.4.md](docs/releases/v0.1.4.md). The background service (`quota-pulse.service`) recovers on its own if it stops writing new snapshots, so avoid force-restarting GNOME Shell just to fix the popup.
 
 ---
 
 ## Features
 
-### Cảnh báo quota
+### Quota Alerts & Forecasts
 
-Mở **Settings → Alerts** (Cài đặt → Cảnh báo). Dịch vụ `quota-pulse.service` xử lý cảnh báo khi đang chạy, kể cả lúc đóng Popup. Muốn nhận từ đầu mỗi phiên đăng nhập, bật tùy chọn khởi động cùng hệ thống trong **General**.
+Configure alerts under **Settings → Alerts**. Alerts keep firing as long as `quota-pulse.service` is running, even when the popup window is closed. Turn on **Launch at Login** in **General** if you want the service running from the start of every session.
 
-| Tùy chọn | Cách dùng |
+| Option | Behavior |
 |---|---|
-| Desktop, Telegram, màu trên Dock | Bật riêng từng mục. Telegram mặc định tắt. Nút **Test** gửi thử ngay cả trong giờ yên lặng. |
-| Cảnh báo theo quota còn lại | Mặc định cảnh báo ở 20%, nguy cấp ở 5%, hết ở 0%. Chọn Phiên hoặc Tuần riêng cho Codex, Claude và Antigravity. |
-| Dự báo | Ước lượng thời điểm hết và mức cần giảm tốc độ dùng nếu duy trì nhịp hiện tại. Cần giờ cấp lại, ít nhất 5 phút dữ liệu cùng kỳ và hai lần giảm. Dùng tối đa 30 phút gần nhất. Kết quả có thể thay đổi khi công việc thay đổi. |
-| Giờ yên lặng, tổng hợp hằng ngày | Mặc định tắt. Tính theo giờ máy, có thể qua nửa đêm. Khi hết giờ yên lặng chỉ gửi cảnh báo còn đúng. Tổng hợp gửi một lần mỗi ngày khi có dữ liệu sau giờ chọn. |
-| Lịch sử | **Settings → History** lưu 50 lượt gửi gần nhất, kể cả gửi thử và lỗi. Trạng thái đã gửi cho biết kênh đã nhận yêu cầu. |
+| Desktop, Telegram & Dock colors | Each channel toggles independently (Telegram starts off). The **Test** button bypasses Quiet Hours. |
+| Threshold alerts | Defaults are **20%** (low), **5%** (critical), and **0%** (exhausted). Pick Session or Weekly per provider (Codex, Claude, Antigravity). |
+| Burn forecast | Estimates when quota will run out and how much to cut back using the last 30 minutes of usage. Needs a known reset time, at least 5 minutes of same-period data, and two quota drops. |
+| Quiet Hours & Daily Summary | Off by default. Uses your local system clock and handles overnight windows. Once Quiet Hours end, only alerts that still apply are sent. |
+| History | **Settings → History** keeps the last 50 deliveries, including test pings and errors. |
 
-Mỗi kênh chỉ báo một lần cho từng mức tăng dần trong một kỳ. Khi gặp lỗi, mặc định thử gửi lại sau 30 phút nếu cảnh báo còn đúng. Mức khẩn cấp cao hơn được gửi ngay ngoài giờ yên lặng. Sau khi có cảnh báo, Quota Pulse có thể báo khi phát hiện quota được cấp lại.
+Each channel alerts once per escalating threshold in a cycle. Failed deliveries retry after 30 minutes if the alert still holds, while higher-severity alerts go out immediately outside Quiet Hours. You can also enable a notification when quota resets.
 
-**Kết nối Telegram** trong **Settings → Alerts → Manage Telegram bot**. Nhập bot token và Chat ID của cuộc trò chuyện riêng rồi chọn **Connect**. Quota Pulse kiểm tra cuộc trò chuyện, lưu thông tin trong GNOME Keyring và bật Telegram. Chọn **Check connection** để kiểm tra mà không gửi tin. **Forget bot** chỉ xóa liên kết của Quota Pulse.
+To set up Telegram, open **Settings → Alerts → Manage Telegram bot**, paste your bot token and private Chat ID, and click **Connect**. Quota Pulse checks that it is a private chat, saves the token in **GNOME Keyring**, and turns Telegram on. **Check connection** verifies the bot without sending a message, and **Forget bot** unlinks it.
 
-**Quyền riêng tư** được bảo vệ bằng cách giới hạn dữ liệu gửi đi. Telegram nhận tên dịch vụ, loại hạn mức, số liệu quota và thời gian dự báo hoặc cấp lại. Nội dung lệnh, prompt, tên phiên và đường dẫn dự án không có trong thông báo. Cấu hình nằm ở `~/.config/quota-pulse/alerts.json`, lịch sử và trạng thái chống trùng ở `~/.local/state/quota-pulse/alerts.json`. Hai file này không chứa token hay Chat ID.
+Telegram messages only contain the provider name, quota window, percentage, and forecast or reset time. Prompts, commands, session titles, and project paths are never sent. Non-secret config is stored in `~/.config/quota-pulse/alerts.json`, and delivery history is stored in `~/.local/state/quota-pulse/alerts.json`.
 
-### Widget Ubuntu Dock
+### Ubuntu Dock Widget
 
-- **Tự căn ở bốn cạnh.** Khi Dock nằm ngang, hai khung ở trái và phải. Khi Dock nằm dọc, hai khung ở trên và dưới, rê chuột để mở rộng. Giữ `Ctrl` và kéo một khung sang đầu kia để đổi chỗ.
-- **Quota** hiển thị hạn mức và thời gian đặt lại khi đủ chỗ. **Agent Activity** hiển thị tên phiên, provider và trạng thái. **Temp** theo dõi mức sử dụng cache, dung lượng context và Burn của chính phiên đó.
-- **Tùy chỉnh** trong Settings với ba giao diện `obsidian`, `warm` và `paper`. Có thể bật hoặc ẩn widget từ menu khay. Xem [chi tiết bố trí và cách tính Burn](extension/README.md).
+The widget adapts to all four Dock edges. On top and bottom Docks, the Quota and Activity pills sit side by side; on left and right Docks, they stack vertically and expand on hover. Hold `Ctrl` and drag one pill onto the other to swap them.
 
-### Vertical Desktop Popup (`400×680`, resizable)
-- **Overview:** Hero SVG Token Donut (`1D` / `7D` switch) plus 3 stacked provider cards with pacing forecast (`+X% ahead` / `-X% behind` / `on pace`) and expandable 3×2 **Temp** metric accordions (cache warmth & hit rate, idle & 5-minute cold-risk, `tokens/turn`, `tokens/hr`, context %, `pp/hr` quota burn).
-- **Activity:** Live top-10 recent sessions from the past 6 hours across Codex, Claude, Antigravity Desktop, and Antigravity (Orca), using bounded 128 KiB tail reads with `(len, mtime)` caching, `/proc` liveness checks, subagent grouping, and a privacy toggle (`Show prompt preview` — when disabled, prompt text is stripped in Rust before writing `snapshot.json`).
-- **Reports:** Local-log token and cache usage reports for any inclusive date range (1–366 days, default last 7 local days), computed directly in Rust and shared with the CLI (`quota-pulse report`).
-- **Settings:** Live **English (default) / Vietnamese** language switch, theme picker, usage/reset display modes, unfocus behavior (`pinned` default: Codex + Claude), split-dock and pacing toggles, customizable numeric **Alert & Cache** thresholds (cold-risk window `1–1440 min`, warm cache `≥ %`, cold cache `< %`, context warning `≥ %`, low quota `< %`, defaults `5m / 75% / 40% / 80% / 20%` + one-click Reset), refresh interval, and Launch at Login (`systemd --user`).
+- **Quota** shows remaining percentage and reset time when there is enough room.
+- **Agent Activity** shows the active session, provider, and state.
+- **Temp** tracks cache warmth, context size, and Burn.
 
-### System Tray & Single Launcher
-- **Minimize & Close to Tray:** Both Close (`×`) and Minimize (`—`) hide the popup cleanly to the Ubuntu AppIndicator top bar tray (`Show / Hide Popup`, `Dock Widget: On / Off`, `Quit`).
-- **One-click launch:** Opening **Quota Pulse** starts `quota-pulse.service`, enables `quota-pulse@local` if needed, and opens the popup.
+You can switch between `obsidian`, `warm`, and `paper` themes in **Settings**, or hide the widget from the tray menu. Layout rules and Burn math are documented in [extension/README.md](extension/README.md).
+
+### Desktop Popup (`400×680`, resizable)
+
+- **Overview:** `1D` / `7D` token donut chart plus three provider cards with pacing (`+X% ahead`, `-X% behind`, `on pace`) and expandable 3×2 **Temp** sections (cache warmth and hit rate, idle time, 5-minute cold-risk, `tokens/turn`, `tokens/hr`, context %, and `pp/hr` burn).
+- **Activity:** Live list of the 10 most recent sessions over the past 6 hours across Codex, Claude, Antigravity Desktop, and Antigravity (Orca). Uses bounded 128 KiB tail reads with `(len, mtime)` caching, `/proc` liveness checks, subagent grouping, and a `Show prompt preview` toggle.
+- **Reports:** Token and cache usage summaries from local logs for any 1 to 366 day range (defaults to the last 7 days), shared with `quota-pulse report`.
+- **Settings:** Live **English / Vietnamese** switch, theme picker, usage/reset display modes, unfocus behavior (`pinned` defaults to Codex + Claude), split-dock and pacing toggles, editable **Alert & Cache** thresholds (`5m / 75% / 40% / 80% / 20%` defaults + Reset), refresh interval, and Launch at Login (`systemd --user`).
+
+### System Tray & Launcher
+
+Closing (`×`) or minimizing (`—`) sends the popup to the Ubuntu AppIndicator tray (`Show / Hide Popup`, `Dock Widget: On / Off`, `Quit`). Opening **Quota Pulse** from the launcher starts `quota-pulse.service`, enables `quota-pulse@local` if needed, and brings up the popup.
 
 ---
 
-## Data Access, Security Boundaries & Privacy
+## Data Access, Security & Privacy
 
 | Provider | Quota source | Local activity / report source |
 |---|---|---|
-| **Codex** | Spawns local `codex app-server` (no token extraction) | Local rollout JSONL & `session_index.jsonl` under `~/.codex/` |
-| **Claude** | Reads local OAuth access token from `~/.claude/.credentials.json` (or `$CLAUDE_CONFIG_DIR`) and calls `https://api.anthropic.com/api/oauth/usage` | Local session JSONL & `subagents/` under `~/.claude/projects/` |
-| **Antigravity** | Runs official CLI `agy -p "/usage" --output-format json` only | Local trajectory/brain logs under `~/.gemini/antigravity/brain` and `~/.config/orca/agy-sessions/*/brain` |
+| **Codex** | Spawns local `codex app-server` (no token extraction) | Rollout JSONL and `session_index.jsonl` under `~/.codex/` |
+| **Claude** | Reads local OAuth access token from `~/.claude/.credentials.json` (or `$CLAUDE_CONFIG_DIR`) and calls `https://api.anthropic.com/api/oauth/usage` | Session JSONL and `subagents/` under `~/.claude/projects/` |
+| **Antigravity** | Runs official CLI `agy -p "/usage" --output-format json` only | Trajectory/brain logs under `~/.gemini/antigravity/brain` and `~/.config/orca/agy-sessions/*/brain` |
 
-- **Data access & privacy:** Quota Pulse runs locally and has no account, cloud backend, analytics, or usage telemetry of its own. For Claude, sign in once with Claude Code (`claude`); Quota Pulse reuses the local credentials maintained by the CLI (`~/.claude/.credentials.json`, or `$CLAUDE_CONFIG_DIR` when set) in memory only to query subscription limits (`https://api.anthropic.com/api/oauth/usage`, sending `User-Agent: claude-code/2.1.69` because the endpoint returns HTTP 429 for other agents) and never logs, caches, or uploads credentials. Background `--watch` mode prints nothing to stdout/systemd journal on success.
-- **Antigravity boundary:** Uses only the official `agy` CLI (`AGY_CLI_DISABLE_AUTO_UPDATE=true agy -p "/usage" --output-format json`), works even when the Antigravity desktop app is closed or minimized, never reads Google OAuth tokens, never calls Google cloud endpoints directly, and never attaches CDP debuggers. See [docs/antigravity-cli.md](docs/antigravity-cli.md).
-- **Honest missing states:** `No data` means no valid sample was observed — never coerced to `0%`, and stale snapshots (older than `refreshIntervalSec * 2 + 60` seconds) are never shown as fresh.
-- **Known limits:**
-  - Process liveness via `/proc` is filtered to the current user's UID and matched on executable basename / `comm` (`codex`, `claude`, `claude-desktop`, `agy`, `antigravity`), so liveness is detected **per provider**, not per individual session.
-  - On very large session trees (>20,000 files), bounded directory traversal may skip deeper folders.
+Quota Pulse runs entirely on your machine with no account system, backend, or telemetry. For Claude, sign in once with Claude Code (`claude`); Quota Pulse reads the CLI's local token in memory only to query usage (`User-Agent: claude-code/2.1.69` to avoid HTTP 429) and never logs, caches, or uploads it.
+
+For Antigravity, it only invokes `AGY_CLI_DISABLE_AUTO_UPDATE=true agy -p "/usage" --output-format json`. It works even when the Antigravity app is closed, never touches Google OAuth tokens, never calls Google cloud endpoints directly, and never attaches CDP debuggers (see [docs/antigravity-cli.md](docs/antigravity-cli.md)).
+
+Missing values stay `No data` rather than falling back to `0%`, and snapshots older than `refreshIntervalSec * 2 + 60` seconds are never displayed as current.
+
+Known limits:
+- `/proc` liveness checks filter by your UID and match executable basename or `comm` (`codex`, `claude`, `claude-desktop`, `agy`, `antigravity`), so liveness is per provider rather than per individual session.
+- Directory traversal caps at 20,000 files to keep scans fast.
 
 ---
 
-### Gỡ cài đặt
+## Uninstall
 
 ```bash
 gnome-extensions disable quota-pulse@local || true
@@ -100,7 +134,7 @@ sudo apt remove -y quota-pulse
 
 ## Build & Test from Source
 
-Requirements: Ubuntu 24.04 (`libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `desktop-file-utils`), Rust toolchain, and Node.js (for extension model tests).
+Requires Ubuntu 24.04 (`libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `desktop-file-utils`), Rust, and Node.js.
 
 ```bash
 # Rust unit & contract tests (headless)
@@ -117,7 +151,7 @@ node --check ui/report.js
 ./packaging/deb.sh
 ```
 
-CLI helpers:
+CLI commands:
 
 ```bash
 quota-pulse --snapshot        # Print one live JSON snapshot
@@ -127,22 +161,22 @@ quota-pulse report            # Print 7-day local usage report
 
 ---
 
-## Architecture & Docs
+## Project Layout & Specs
 
-- `src/` — Rust core (`lib.rs`, `main.rs`, `providers/`, `activity/`, `reports/`).
-- `ui/` — Tauri 2 webview popup (`index.html`, `style.css`, `app.js`, `report.js`).
-- `extension/` — GNOME Shell 46 extension (`extension.js`, `model.mjs`, `stylesheet.css`, `metadata.json`).
-- `packaging/` — Debian `.deb` builder (`deb.sh`), launcher (`installed-launcher.sh`), `systemd --user` unit, and `.desktop` entry.
-- `icons/` — Custom transparent PNG icon set (`32` to `512px` + Tauri `icon.png`).
+- `src/`: Rust core (`lib.rs`, `main.rs`, `providers/`, `activity/`, `reports/`).
+- `ui/`: Tauri 2 popup (`index.html`, `style.css`, `app.js`, `report.js`).
+- `extension/`: GNOME Shell 46 extension (`extension.js`, `model.mjs`, `stylesheet.css`, `metadata.json`).
+- `packaging/`: `.deb` build script (`deb.sh`), launcher (`installed-launcher.sh`), `systemd --user` unit, and `.desktop` entry.
+- `icons/`: Transparent PNG icons (`32` to `512px` + `icon.png`).
 - Specs: [docs/provider-contract.md](docs/provider-contract.md), [docs/antigravity-cli.md](docs/antigravity-cli.md), [docs/temp-spec.md](docs/temp-spec.md), [docs/report-spec.md](docs/report-spec.md).
 
 ---
 
 ## Credits & License
 
-- **License:** [MIT](LICENSE).
-- **Acknowledgements (design & pattern inspiration only; no third-party code bundled):**
-  - Agent Activity Feed tail-reading, `(len, mtime)` caching, and subagent grouping inspired by [zioder/TaskbarQuota](https://github.com/zioder/TaskbarQuota) (MIT).
+- **License:** [MIT](LICENSE)
+- **Inspiration (design patterns only, no third-party code bundled):**
+  - Tail-reading, `(len, mtime)` caching, and subagent grouping inspired by [zioder/TaskbarQuota](https://github.com/zioder/TaskbarQuota) (MIT).
   - Usage report layout inspired by `aqua5230/usage` (AGPL-3.0).
-  - Official `agy -p "/usage" --output-format json` probe pattern inspired by `agy-dart`.
+  - `agy -p "/usage" --output-format json` probe pattern inspired by `agy-dart`.
   - Original desktop quota monitor concept inspired by `OpenQuota`.
