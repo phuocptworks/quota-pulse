@@ -892,3 +892,42 @@ body {
   justify-content: space-between;
   gap: 8px;
 }
+
+#settings-nav { align-self: stretch; }
+#settings-nav .s-opt { flex: 1; font-weight: 600; padding: 7px 2px; }
+#view-settings [hidden] { display: none; }
+#view-settings :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#alerts-pane h3 { margin: 18px 0 3px; font-size: 13px; }
+#alerts-pane small, #alerts-pane .s-unit, .alert-entry { color: var(--secondary); font-size: 11px; }
+.alert-inline { display: flex; align-items: center; gap: 9px; flex-shrink: 0; }
+#view-settings .s-opt { font-family: inherit; font-size: 11px; }
+#alerts-pane .s-opt { padding: 5px 9px; }
+#alerts-pane .s-opt:not(.s-seg > *) { border: 1px solid var(--border); border-radius: 5px; color: var(--text); }
+#view-settings button:not(.on):not(:disabled):hover { background: var(--surface-hover); }
+#view-settings button:disabled { opacity: .55; cursor: default; }
+.bot-options { padding: 8px 0; border-bottom: 1px solid var(--separator); }
+.bot-options summary { font-size: 11.5px; cursor: pointer; color: var(--secondary); }
+.bot-options > :not(summary) { margin-top: 9px; }
+.bot-options small { display: block; }
+.alert-field, .alert-clock {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 5px;
+  color: var(--text);
+  padding: 5px 7px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  caret-color: var(--accent);
+}
+.alert-field { width: 100%; min-width: 0; }
+.alert-field::placeholder { color: var(--secondary); }
+.alert-entry { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.alert-entry p { white-space: pre-line; color: var(--text); font-size: 12px; margin: 6px 0; }
+.alert-entry .alert-inline strong:last-child { margin-left: auto; }
+#alert-result { position: sticky; bottom: 0; padding: 7px 10px; background: var(--surface-2); border-radius: 5px; font-size: 11.5px; }
+#alert-result:empty { display: none; }
+#view-settings .success { color: var(--ok); }
+#view-settings .error { color: color-mix(in srgb,var(--crit) 65%,var(--text)); }
+#settings-nav { position: sticky; z-index: 2; top: 0; background: var(--bg); box-shadow: 0 -8px 0 6px var(--bg), 0 3px 0 2px var(--bg); }
+#alerts-pane button { white-space: nowrap; }
+#alerts-pane .alert-clock { max-width: 116px; }

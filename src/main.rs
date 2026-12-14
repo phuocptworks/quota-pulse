@@ -1,7 +1,7 @@
 #[cfg(feature = "desktop")]
 mod restart;
 mod watchdog;
-use quota_pulse::{collect, publish};
+use quota_pulse::{alerts, collect, publish};
 #[cfg(feature = "desktop")]
 use tauri::Manager;
 #[cfg(feature = "desktop")]
@@ -165,8 +165,57 @@ fn popup_listener(
     Ok(Some((lock, listener)))
 }
 
+#[cfg(feature = "desktop")]
+#[tauri::command]
+fn alert_preferences() -> Result<alerts::Preferences, &'static str> {
+    alerts::Preferences::read()
+}
+#[cfg(feature = "desktop")]
+#[tauri::command]
+fn save_alerts(prefs: alerts::Preferences) -> Result<(), &'static str> {
+    prefs.save()
+}
+#[cfg(feature = "desktop")]
+#[tauri::command]
+fn alert_history() -> Result<Vec<alerts::Entry>, &'static str> {
+    alerts::history()
+}
+#[cfg(feature = "desktop")]
+#[tauri::command]
+async fn alert_action(
+    action: String,
+    token: Option<String>,
+    chat: Option<String>,
+) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || match action.as_str() {
+        "desktop" | "telegram" => alerts::test(&action).map(|_| serde_json::Value::Null),
+        _ => alerts::delivery::manage(
+            &action,
+            token.as_deref().unwrap_or_default(),
+            chat.as_deref().unwrap_or_default(),
+        ),
+    })
+    .await
+    .map_err(|_| "busy".to_owned())?
+    .map_err(str::to_owned)
+}
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(action @ ("--test-desktop" | "--test-telegram" | "--check-telegram")) =
+        args.first().map(String::as_str)
+    {
+        let result = match action {
+            "--check-telegram" => alerts::delivery::manage("check", "", "").map(|_| ()),
+            "--test-desktop" => alerts::test("desktop"),
+            _ => alerts::test("telegram"),
+        };
+        if let Err(code) = result {
+            eprintln!("Không hoàn thành thao tác thông báo ({code})");
+            std::process::exit(1);
+        }
+        println!("Thành công");
+        return;
+    }
     if args.first().is_some_and(|s| s == "report") {
         match quota_pulse::reports::run(&args[1..]) {
             Ok(s) => println!("{s}"),
@@ -192,6 +241,9 @@ fn main() {
                 }
             } else if args[0] == "--watch" {
                 watchdog::published(sleep_sec);
+                if let Err(code) = alerts::process(&s) {
+                    eprintln!("Không xử lý được cảnh báo ({code})");
+                }
             } else {
                 println!("{}", serde_json::to_string(&s).unwrap());
             }
@@ -239,7 +291,11 @@ fn main() {
             run_report,
             focused_provider,
             get_settings,
-            save_settings
+            save_settings,
+            alert_preferences,
+            save_alerts,
+            alert_history,
+            alert_action
         ])
         .setup(move |app| {
             use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};

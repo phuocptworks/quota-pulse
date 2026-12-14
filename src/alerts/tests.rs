@@ -1,0 +1,205 @@
+use super::*;
+use crate::{Limit, Provider};
+use chrono::{Duration, TimeZone};
+
+fn start() -> DateTime<Local> {
+    Local.with_ymd_and_hms(2026, 1, 15, 12, 0, 0).unwrap()
+}
+
+fn sample(t: i64, left: f64) -> Snapshot {
+    let at = start() + Duration::seconds(t);
+    let reset = start() + Duration::seconds(if t >= 3600 { 7200 } else { 3600 });
+    let provider = Provider {
+        provider_label: "Không gửi tên hoặc dữ liệu từ phiên".into(),
+        windows: vec![Limit {
+            id: "session".into(),
+            percent_remaining: left,
+            resets_at: Some(reset.to_rfc3339()),
+        }],
+        stale: false,
+        error: None,
+        quota_source: None,
+        activity: Default::default(),
+    };
+    Snapshot {
+        schema_version: 1,
+        updated_at: at.to_rfc3339(),
+        provider_quotas: BTreeMap::from([("codex".into(), provider)]),
+        recent_sessions: vec![],
+    }
+}
+fn tick(s: &mut State, cfg: &Preferences, t: i64, left: f64) {
+    s.tick(
+        &sample(t, left),
+        &AppSettings::default(),
+        cfg,
+        start() + Duration::seconds(t),
+        |_, _| Ok(()),
+    );
+}
+
+#[test]
+fn escalates_once_per_cycle_even_after_restart() {
+    let cfg = Preferences::default();
+    let mut s = State::default();
+    tick(&mut s, &cfg, 0, 20.);
+    s = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+    for (t, v) in [
+        (60, 19.),
+        (120, 5.),
+        (180, 4.),
+        (240, 0.),
+        (300, 0.),
+        (3600, 100.),
+        (3660, 98.),
+        (3720, 19.),
+    ] {
+        tick(&mut s, &cfg, t, v);
+    }
+    let titles: Vec<_> = s
+        .history
+        .iter()
+        .map(|e| e.text.split(" · ").next().unwrap())
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            "Low quota",
+            "Quota restored",
+            "Quota exhausted",
+            "Critical",
+            "Low quota"
+        ]
+    );
+    assert!(s.history.iter().all(|e| !e.text.contains("Không gửi")));
+}
+
+#[test]
+fn forecast_needs_two_drops_a_reset_and_five_minutes() {
+    let cfg = Preferences::default();
+    let mut s = State::default();
+    for (t, v) in [(0, 100.), (120, 80.), (300, 80.)] {
+        tick(&mut s, &cfg, t, v);
+    }
+    assert!(s.history.is_empty());
+    tick(&mut s, &cfg, 360, 70.);
+    tick(&mut s, &cfg, 420, 60.);
+    assert_eq!(s.history.len(), 1);
+    assert!(s.history[0].text.contains("Estimated depletion"));
+    for reset in [None, Some(301), Some(3600)] {
+        let mut win = Window::default();
+        win.observe(0, 100., reset);
+        win.observe(120, 99., reset);
+        assert_eq!(win.observe(300, 98., reset), None);
+    }
+    let mut win = Window::default();
+    for t in [0, 120, 240, 900] {
+        assert_eq!(win.observe(t, 100. - t as f64 / 10., Some(5000)), None);
+    }
+}
+
+#[test]
+fn overnight_mute_and_daily_once() {
+    let cfg = Preferences {
+        daily: true,
+        quiet: true,
+        daily_at: 0,
+        ..Preferences::default()
+    };
+    assert!(cfg.muted(1320) && cfg.muted(419) && !cfg.muted(420) && !cfg.muted(1319));
+    let mut s = State::default();
+    let at = Local.with_ymd_and_hms(2026, 1, 15, 6, 59, 0).unwrap();
+    for i in 0..3 {
+        let mut snap = sample(0, 10.);
+        let now = at + Duration::minutes(i);
+        snap.updated_at = now.to_rfc3339();
+        s.tick(&snap, &AppSettings::default(), &cfg, now, |_, _| Ok(()));
+        assert_eq!(s.history.len(), usize::from(i > 0));
+    }
+    assert!(s.history[0].text.contains("Daily quota"));
+}
+
+#[test]
+fn failed_channel_retries_alone_and_escalates_immediately() {
+    let cfg = Preferences {
+        telegram: true,
+        cooldown: 5,
+        ..Preferences::default()
+    };
+    let mut s = State::default();
+    let mut calls = Vec::new();
+    for (t, v) in [(0, 10.), (60, 9.), (120, 5.), (180, 4.), (420, 3.)] {
+        s.tick(
+            &sample(t, v),
+            &AppSettings::default(),
+            &cfg,
+            start() + Duration::seconds(t),
+            |ch, _| {
+                calls.push((t, ch.to_string()));
+                if ch == "telegram" && t < 420 {
+                    Err("network")
+                } else {
+                    Ok(())
+                }
+            },
+        );
+    }
+    assert_eq!(
+        calls,
+        [
+            (0, "desktop".into()),
+            (0, "telegram".into()),
+            (120, "desktop".into()),
+            (120, "telegram".into()),
+            (420, "telegram".into())
+        ]
+    );
+    assert!(s.history[0].error.is_none());
+    assert_eq!(s.history[1].error.as_deref(), Some("network"));
+}
+
+#[test]
+fn filters_bad_or_disabled_data() {
+    for mode in 0..9 {
+        let mut snap = sample(0, 2.);
+        let p = snap.provider_quotas.get_mut("codex").unwrap();
+        let mut cfg = Preferences::default();
+        match mode {
+            0 => p.stale = true,
+            1 => p.error = Some("error".into()),
+            2 => p.windows[0].percent_remaining = f64::NAN,
+            3 => p.windows[0].resets_at = Some(start().to_rfc3339()),
+            4 => p.windows[0].resets_at = Some("bad".into()),
+            5 => cfg.windows = vec!["codex/weekly".into()],
+            6 => cfg.desktop = false,
+            7 => snap.updated_at = (start() - Duration::hours(1)).to_rfc3339(),
+            _ => snap.updated_at = (start() + Duration::hours(1)).to_rfc3339(),
+        }
+        State::default().tick(&snap, &AppSettings::default(), &cfg, start(), |_, _| {
+            panic!("mode {mode}")
+        });
+    }
+}
+
+#[test]
+fn preferences_and_bounded_history() {
+    assert!(Preferences {
+        critical: 20,
+        ..Preferences::default()
+    }
+    .validate()
+    .is_err());
+    assert!(Preferences {
+        quiet: true,
+        quiet_end: 1320,
+        ..Preferences::default()
+    }
+    .validate()
+    .is_err());
+    let mut s = State::default();
+    for t in 0..60 {
+        s.deliver(t, "desktop", "test", |_, _| Ok(())).unwrap();
+    }
+    assert_eq!(s.history.len(), 50);
+    assert_eq!(s.history[0].at, 59);
+}

@@ -36,8 +36,8 @@ const I18N = {
     sColdPctDesc: 'Cache hit % for COLD warning (0–99, default 40)',
     sCtxWarnTitle: 'Context warn ≥',
     sCtxWarnDesc: 'Context usage % warning threshold (10–100, default 80)',
-    sLowQuotaTitle: 'Low quota <',
-    sLowQuotaDesc: 'Remaining quota % critical threshold (1–90, default 20)',
+    sLowQuotaTitle: 'Overview color <',
+    sLowQuotaDesc: 'Red below this level in Overview only',
     sCacheResetTitle: 'Alert thresholds',
     sCacheResetDesc: 'Reset to defaults (5m / 75% / 40% / 80% / 20%)',
     sCacheResetBtn: 'Reset',
@@ -118,8 +118,8 @@ const I18N = {
     sColdPctDesc: '% cache hit để báo COLD (0–99, mặc định 40)',
     sCtxWarnTitle: 'Cảnh báo Context ≥',
     sCtxWarnDesc: '% đầy context để báo đỏ/cam (10–100, mặc định 80)',
-    sLowQuotaTitle: 'Cảnh báo quota thấp <',
-    sLowQuotaDesc: '% quota còn lại để báo nguy cấp (1–90, mặc định 20)',
+    sLowQuotaTitle: 'Màu Tổng quan <',
+    sLowQuotaDesc: 'Chỉ đổi màu đỏ ở mục Tổng quan',
     sCacheResetTitle: 'Mặc định ngưỡng cảnh báo',
     sCacheResetDesc: 'Khôi phục chuẩn (5p / 75% / 40% / 80% / 20%)',
     sCacheResetBtn: 'Mặc định',
@@ -702,6 +702,7 @@ async function persistSettings(patch) {
 }
 
 function renderSettings() {
+  renderAlertNav();
   const list = document.querySelector('#settings-list');
   list.replaceChildren();
 
@@ -872,6 +873,8 @@ async function init() {
       const target = btn.dataset.view;
       document.querySelectorAll('#top-tabs .top-tab').forEach((b) => b.classList.toggle('active', b === btn));
       document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${target}`));
+      document.querySelector('.wbody').scrollTop = 0;
+      if (target === 'settings') renderAlertNav();
       if (target === 'report' && window.__loadQuotaReport) window.__loadQuotaReport();
     };
   });

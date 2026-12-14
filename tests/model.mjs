@@ -320,3 +320,13 @@ for (const [x, y] of [[1920, 0], [-1920, 186], [0, -1080], [0, 0]]) {
     assert.equal(topDockInset(monitor, null, dock), 0);
 }
 console.log('Đạt kiểm tra bù phần Dock trên chồng thanh GNOME và tránh bù hai lần');
+
+const {quotaTone} = await import('../extension/model.mjs');
+const quotaColor = (percentRemaining, opts = {}) => quotaTone('codex', {id:'session', percentRemaining}, opts);
+assert.equal(quotaColor(21), '');
+assert.equal(quotaColor(20), 'qw-pct-warn');
+assert.equal(quotaColor(5), 'qw-pct-crit');
+assert.equal(quotaColor(0, {dock:false}), '');
+assert.equal(quotaColor(3, {windows:['codex/weekly']}), '');
+assert.equal(quotaColor(12, {critical:12,low:30}), 'qw-pct-crit');
+console.log('6 kiểm tra màu cảnh báo Dock đạt');

@@ -499,3 +499,15 @@ export function tempRows(activity = {}) {
         `Lúc: ${m.observedAt ?? 'No data'}`,
     ];
 }
+
+// Dùng quota còn lại kể cả khi widget đang hiển thị phần trăm đã dùng.
+export function quotaTone(id, limit, alerts, fallbackLow = 20) {
+    const key = id + '/' + limit.id;
+    if (alerts?.dock === false || (Array.isArray(alerts?.windows) && !alerts.windows.includes(key)))
+        return '';
+    const low = alerts?.low ?? fallbackLow;
+    const critical = alerts?.critical ?? Math.min(5, low);
+    if (limit.percentRemaining <= critical) return 'qw-pct-crit';
+    if (limit.percentRemaining <= low) return 'qw-pct-warn';
+    return '';
+}

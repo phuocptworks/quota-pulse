@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod alerts;
 pub mod providers;
 pub mod reports;
 use serde::{Deserialize, Serialize};

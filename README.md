@@ -12,10 +12,10 @@ Tracks **Codex**, **Claude**, and **Antigravity** side by side with the Ubuntu D
 
 ### Cài đặt trên Ubuntu 24.04 amd64, GNOME 46
 
-1. Tải [gói Quota Pulse 0.1.3](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.3/quota-pulse_0.1.3_amd64.deb) và [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.3/SHA256SUMS.txt) vào cùng thư mục. Mở Terminal tại đó rồi chạy hai dòng sau.
+1. Tải [gói Quota Pulse 0.1.4](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.4/quota-pulse_0.1.4_amd64.deb) và [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.4/SHA256SUMS.txt) vào cùng thư mục. Mở Terminal tại đó rồi chạy hai dòng sau.
 
    ```bash
-   sha256sum -c SHA256SUMS.txt && sudo apt install ./quota-pulse_0.1.3_amd64.deb
+   sha256sum -c SHA256SUMS.txt && sudo apt install ./quota-pulse_0.1.4_amd64.deb
    echo "$XDG_SESSION_TYPE"
    ```
 
@@ -26,14 +26,32 @@ Tracks **Codex**, **Claude**, and **Antigravity** side by side with the Ubuntu D
 
 ### Nâng cấp và khắc phục sự cố
 
-- **Nâng từ 0.1.2** bằng cùng lệnh cài đặt. Bản 0.1.3 thay đổi widget, nên cần làm bước 2 để thấy giao diện mới. Các thiết lập riêng được giữ lại.
+- **Nâng từ 0.1.3** bằng cùng lệnh cài đặt. Bản 0.1.4 thay đổi widget, nên cần làm bước 2 để thấy giao diện mới. Các thiết lập riêng được giữ lại.
 - **Chưa thấy widget** sau bước 3 thì kiểm tra **Dock Widget: On** trong menu khay và bật **Quota Pulse** trong **Extensions**. Có thể bật bằng `gnome-extensions enable quota-pulse@local` rồi kiểm tra bằng `gnome-extensions info quota-pulse@local`.
-- **Ứng dụng bị treo** thì chọn **Restart Quota Pulse** trong menu khay. Xem [cách khôi phục dịch vụ](packaging/README.md) và [ghi chú phát hành 0.1.3](docs/releases/v0.1.3.md).
+- **Ứng dụng bị treo** thì chọn **Restart Quota Pulse** trong menu khay. Xem [cách khôi phục dịch vụ](packaging/README.md) và [ghi chú phát hành 0.1.4](docs/releases/v0.1.4.md).
 - **Dịch vụ nền** có thể tự phục hồi khi ngừng ghi dữ liệu mới. Tránh buộc dừng GNOME Shell hoặc nạp lại toàn bộ extension để xử lý lỗi ứng dụng.
 
 ---
 
 ## Features
+
+### Cảnh báo quota
+
+Mở **Settings → Alerts** (Cài đặt → Cảnh báo). Dịch vụ `quota-pulse.service` xử lý cảnh báo khi đang chạy, kể cả lúc đóng Popup. Muốn nhận từ đầu mỗi phiên đăng nhập, bật tùy chọn khởi động cùng hệ thống trong **General**.
+
+| Tùy chọn | Cách dùng |
+|---|---|
+| Desktop, Telegram, màu trên Dock | Bật riêng từng mục. Telegram mặc định tắt. Nút **Test** gửi thử ngay cả trong giờ yên lặng. |
+| Cảnh báo theo quota còn lại | Mặc định cảnh báo ở 20%, nguy cấp ở 5%, hết ở 0%. Chọn Phiên hoặc Tuần riêng cho Codex, Claude và Antigravity. |
+| Dự báo | Ước lượng thời điểm hết và mức cần giảm tốc độ dùng nếu duy trì nhịp hiện tại. Cần giờ cấp lại, ít nhất 5 phút dữ liệu cùng kỳ và hai lần giảm. Dùng tối đa 30 phút gần nhất. Kết quả có thể thay đổi khi công việc thay đổi. |
+| Giờ yên lặng, tổng hợp hằng ngày | Mặc định tắt. Tính theo giờ máy, có thể qua nửa đêm. Khi hết giờ yên lặng chỉ gửi cảnh báo còn đúng. Tổng hợp gửi một lần mỗi ngày khi có dữ liệu sau giờ chọn. |
+| Lịch sử | **Settings → History** lưu 50 lượt gửi gần nhất, kể cả gửi thử và lỗi. Trạng thái đã gửi cho biết kênh đã nhận yêu cầu. |
+
+Mỗi kênh chỉ báo một lần cho từng mức tăng dần trong một kỳ. Khi gặp lỗi, mặc định thử gửi lại sau 30 phút nếu cảnh báo còn đúng. Mức khẩn cấp cao hơn được gửi ngay ngoài giờ yên lặng. Sau khi có cảnh báo, Quota Pulse có thể báo khi phát hiện quota được cấp lại.
+
+**Kết nối Telegram** trong **Settings → Alerts → Manage Telegram bot**. Nhập bot token và Chat ID của cuộc trò chuyện riêng rồi chọn **Connect**. Quota Pulse kiểm tra cuộc trò chuyện, lưu thông tin trong GNOME Keyring và bật Telegram. Chọn **Check connection** để kiểm tra mà không gửi tin. **Forget bot** chỉ xóa liên kết của Quota Pulse.
+
+**Quyền riêng tư** được bảo vệ bằng cách giới hạn dữ liệu gửi đi. Telegram nhận tên dịch vụ, loại hạn mức, số liệu quota và thời gian dự báo hoặc cấp lại. Nội dung lệnh, prompt, tên phiên và đường dẫn dự án không có trong thông báo. Cấu hình nằm ở `~/.config/quota-pulse/alerts.json`, lịch sử và trạng thái chống trùng ở `~/.local/state/quota-pulse/alerts.json`. Hai file này không chứa token hay Chat ID.
 
 ### Widget Ubuntu Dock
 

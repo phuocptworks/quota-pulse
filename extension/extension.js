@@ -24,6 +24,7 @@ import {
     placementForSide,
     providerForWindow,
     quotasFromSnapshot,
+    quotaTone,
     sideAtPoint,
     snapshotIsFresh,
     slotsForDock,
@@ -70,6 +71,7 @@ export default class QuotaWidgetDock extends Extension {
 
         this._settingsDir = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_config_dir(), 'quota-pulse']));
         this._settingsFile = this._settingsDir.get_child('settings.json');
+        this._alertFile = this._settingsDir.get_child('alerts.json');
         this._placementDir = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_config_dir(), 'quota-pulse-dock']));
         this._settings = this._loadSettings();
 
@@ -123,7 +125,7 @@ export default class QuotaWidgetDock extends Extension {
             GLib.mkdir_with_parents(this._settingsDir.get_path(), 0o700);
             this._settingsMonitor = this._settingsDir.monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, null);
             this._settingsMonitor.connect('changed', (_m, file, other) => {
-                if (file.equal(this._settingsFile) || other?.equal(this._settingsFile))
+                if ([this._settingsFile, this._alertFile].some(f => file.equal(f) || other?.equal(f)))
                     this._queueSettings();
             });
         } catch (_error) {}
@@ -193,6 +195,12 @@ export default class QuotaWidgetDock extends Extension {
     }
 
     _loadSettings() {
+        try {
+            const [, bytes] = this._alertFile.load_contents(null);
+            this._alerts = JSON.parse(new TextDecoder().decode(bytes));
+        } catch (_error) {
+            this._alerts = null;
+        }
         try {
             const [, bytes] = this._settingsFile.load_contents(null);
             return normalizeSettings(JSON.parse(new TextDecoder().decode(bytes)));
@@ -711,7 +719,7 @@ export default class QuotaWidgetDock extends Extension {
                 const pct = Math.round(this._settings.usageDisplay === 'used' ? 100 - remaining : remaining);
                 const key = w.id === 'session' ? '5H' : w.id === 'weekly' ? 'WK' : String(w.id ?? '').slice(0, 2).toUpperCase();
                 const prefix = perProvider < 2 ? code : this._quotaWidth >= 54 ? key : '';
-                rows.push([prefix ? `${prefix} ${pct}%` : `${pct}%`, remaining < this._settings.lowQuotaPercent ? 'qw-pct-crit' : '']);
+                rows.push([prefix ? `${prefix} ${pct}%` : `${pct}%`, quotaTone(id, w, this._alerts, this._settings.lowQuotaPercent)]);
             }
         }
         this._stack(this._indicator, rows);
@@ -786,13 +794,14 @@ export default class QuotaWidgetDock extends Extension {
             rows.add_child(label(id === 'antigravity' ? 'CLI agy /usage' : (PROVIDER_NAMES[id] ?? id), 'qw-act-bot qw-muted'));
         } else {
             for (const limit of windows.slice(0, 2))
-                rows.add_child(this._limitRow(limit, tier));
+                rows.add_child(this._limitRow(id, limit, tier));
         }
         unit.add_child(rows);
         return unit;
     }
 
-    _limitRow(limit, tier = 'full') {
+    _limitRow(id, limit, tier = 'full') {
+        const tone = quotaTone(id, limit, this._alerts, this._settings.lowQuotaPercent);
         const wide = tier === 'full';
         const ultra = tier === 'ultra';
         const rem = Math.max(0, Math.min(100, limit.percentRemaining));
@@ -824,15 +833,9 @@ export default class QuotaWidgetDock extends Extension {
                 cr.fill();
 
                 // Fill color based on remaining health
-                const lowCrit = this._settings.lowQuotaPercent ?? 20;
-                const lowWarn = Math.min(100, lowCrit + 15);
-                const color = rem < lowCrit
-                    ? [0.94, 0.27, 0.27]
-                    : rem < lowWarn
-                        ? [0.98, 0.45, 0.09]
-                        : isPaper
-                            ? [0.15, 0.15, 0.17]
-                            : [0.89, 0.89, 0.91];
+                const color = tone === 'qw-pct-crit' ? [0.94, 0.27, 0.27]
+                    : tone === 'qw-pct-warn' ? [0.98, 0.45, 0.09]
+                        : isPaper ? [0.15, 0.15, 0.17] : [0.89, 0.89, 0.91];
                 cr.setSourceRGBA(...color, 1);
                 cr.rectangle(0, barY, (w * displayPct) / 100, barH);
                 cr.fill();
@@ -850,9 +853,7 @@ export default class QuotaWidgetDock extends Extension {
             row.add_child(track);
         }
 
-        const lowCrit = this._settings.lowQuotaPercent ?? 20;
-        const lowWarn = Math.min(100, lowCrit + 15);
-        const pctCls = rem < lowCrit ? 'qw-pct qw-pct-crit' : rem < lowWarn ? 'qw-pct qw-pct-warn' : 'qw-pct';
+        const pctCls = tone ? `qw-pct ${tone}` : 'qw-pct';
         row.add_child(label(`${displayPct}%`, pctCls));
         return row;
     }
