@@ -19,6 +19,7 @@ fn sample(t: i64, left: f64) -> Snapshot {
         stale: false,
         error: None,
         quota_source: None,
+        quota_sampled_at: None,
         activity: Default::default(),
     };
     Snapshot {
@@ -202,4 +203,35 @@ fn preferences_and_bounded_history() {
     }
     assert_eq!(s.history.len(), 50);
     assert_eq!(s.history[0].at, 59);
+}
+
+#[test]
+fn desktop_thresholds_once_without_forecast_or_reset() {
+    let cfg = Preferences {
+        telegram: true,
+        ..Preferences::default()
+    };
+    let mut state = State::default();
+    let mut sent = Vec::new();
+    for (t, left) in [(0, 90.), (180, 60.), (360, 30.), (540, 18.), (600, 18.)] {
+        let mut s = sample(t, left);
+        let mut p = s.provider_quotas.remove("codex").unwrap();
+        p.windows[0].resets_at = None;
+        p.quota_source = Some("desktop".into());
+        p.quota_sampled_at = Some(s.updated_at.clone());
+        s.provider_quotas.insert("claude".into(), p);
+        state.tick(
+            &s,
+            &AppSettings::default(),
+            &cfg,
+            start() + Duration::seconds(t),
+            |channel, text| {
+                assert!(text.contains("Low quota") && text.contains("Claude"));
+                assert!(!text.contains("Estimated depletion") && !text.contains("Reset"));
+                sent.push(channel.to_owned());
+                Ok(())
+            },
+        );
+    }
+    assert_eq!(sent, ["desktop", "telegram"]);
 }

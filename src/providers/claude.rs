@@ -1,3 +1,5 @@
+mod desktop;
+
 use crate::{activity::Activity, Limit, Provider};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -150,6 +152,7 @@ pub fn provider_from_ok(windows: Vec<Limit>) -> Provider {
         error: None,
         stale: false,
         quota_source: None,
+        quota_sampled_at: None,
         activity: Default::default(),
     }
 }
@@ -166,6 +169,7 @@ pub fn provider_from_cached_error(cache: &ClaudeCache, err_msg: &str, now: i64) 
             error: Some(err_msg.into()),
             stale: true,
             quota_source: Some("cached".into()),
+            quota_sampled_at: None,
             activity: Default::default(),
         }
     } else {
@@ -220,7 +224,14 @@ enum FetchOutcome {
     Error(String),
 }
 
-fn fetch_live() -> FetchOutcome {
+fn expired(value: &Value, now_ms: i64) -> bool {
+    value
+        .pointer("/claudeAiOauth/expiresAt")
+        .and_then(Value::as_i64)
+        .is_some_and(|at| at <= now_ms)
+}
+
+fn fetch_live(now_ms: i64) -> FetchOutcome {
     let dir = std::env::var_os("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| crate::home().join(".claude"));
@@ -230,6 +241,9 @@ fn fetch_live() -> FetchOutcome {
     let Ok(value) = serde_json::from_slice::<Value>(&raw) else {
         return FetchOutcome::Error("No data: credential Claude không hợp lệ".into());
     };
+    if expired(&value, now_ms) {
+        return FetchOutcome::Error("Phiên Claude Code đã hết hạn".into());
+    }
     let Some(token) = value
         .pointer("/claudeAiOauth/accessToken")
         .and_then(Value::as_str)
@@ -283,13 +297,13 @@ pub fn read() -> Provider {
 pub fn read_with_activity(activity: &Activity, now_dt: DateTime<Utc>) -> Provider {
     let now = now_dt.timestamp();
     let mut cache = read_cache();
-    match decide_action(&cache, activity, now) {
+    let result = match decide_action(&cache, activity, now) {
         PollAction::SkipBackoff(retry_at) => {
             let msg = format_retry_msg(retry_at, now);
             provider_from_cached_error(&cache, &msg, now)
         }
         PollAction::UseFreshCache => provider_from_ok(cache.windows.clone()),
-        PollAction::Fetch => match fetch_live() {
+        PollAction::Fetch => match fetch_live(now_dt.timestamp_millis()) {
             FetchOutcome::Ok(limits) => {
                 cache.windows = limits.clone();
                 cache.last_ok_at = Some(now);
@@ -310,12 +324,22 @@ pub fn read_with_activity(activity: &Activity, now_dt: DateTime<Utc>) -> Provide
                 provider_from_cached_error(&cache, &msg, now)
             }
             FetchOutcome::Error(err) => {
-                cache.last_error = Some(err.clone());
-                write_cache(&cache);
+                if cache.last_error.as_deref() != Some(&err) {
+                    cache.last_error = Some(err.clone());
+                    write_cache(&cache);
+                }
                 provider_from_cached_error(&cache, &err, now)
             }
         },
+    };
+    // Vẫn giữ lịch thử lại của API. Mỗi lần cập nhật đều có thể nhận mẫu
+    // Desktop mới, kể cả lúc API đang chờ sau 429 hoặc chưa cài CLI.
+    if result.stale {
+        if let Some(local) = desktop::read(now_dt.timestamp_millis()) {
+            return local;
+        }
     }
+    result
 }
 
 #[cfg(test)]

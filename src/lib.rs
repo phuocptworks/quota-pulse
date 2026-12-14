@@ -21,6 +21,8 @@ pub struct Provider {
     pub stale: bool,
     #[serde(default)]
     pub quota_source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_sampled_at: Option<String>,
     pub activity: activity::Activity,
 }
 impl Provider {
@@ -31,6 +33,7 @@ impl Provider {
             error: Some(error.into()),
             stale: true,
             quota_source: None,
+            quota_sampled_at: None,
             activity: Default::default(),
         }
     }

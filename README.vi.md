@@ -107,10 +107,20 @@ Bấm Đóng (`×`) hoặc Thu nhỏ (`—`) đều thu gọn popup xuống khay
 | Provider | Nguồn lấy quota | Nguồn log hoạt động & báo cáo |
 |---|---|---|
 | **Codex** | Chạy `codex app-server` cục bộ (không trích xuất token) | Rollout JSONL và `session_index.jsonl` trong `~/.codex/` |
-| **Claude** | Đọc OAuth token cục bộ từ `~/.claude/.credentials.json` (hoặc `$CLAUDE_CONFIG_DIR`) để gọi `https://api.anthropic.com/api/oauth/usage` | Session JSONL và `subagents/` trong `~/.claude/projects/` |
+| **Claude** | Claude Code qua OAuth, dự phòng bằng lịch sử sử dụng của Claude Desktop | Session JSONL và `subagents/` trong `~/.claude/projects/` |
 | **Antigravity** | Chỉ chạy CLI chính thức `agy -p "/usage" --output-format json` | Log trajectory/brain trong `~/.gemini/antigravity/brain` và `~/.config/orca/agy-sessions/*/brain` |
 
-App chạy hoàn toàn trên máy, không có tài khoản, backend cloud hay telemetry. Với Claude, chỉ cần đăng nhập Claude Code (`claude`) một lần; app đọc token cục bộ trong RAM để hỏi hạn mức (khớp `User-Agent: claude-code/<version>` của máy để tránh HTTP 429) và không ghi log hay gửi token đi đâu.
+Quota Pulse không có tài khoản riêng hay telemetry. Khi có phiên Claude Code, ứng dụng dùng thông tin OAuth cục bộ trong `~/.claude/.credentials.json` (hoặc `$CLAUDE_CONFIG_DIR`) để hỏi `https://api.anthropic.com/api/oauth/usage`. Ứng dụng bỏ qua yêu cầu khi đã đến `expiresAt` và không tự làm mới phiên đăng nhập.
+
+### Dùng Claude Desktop trên Linux (bản mã nguồn sau v0.1.4)
+
+Chỉ cần đăng nhập Claude Desktop. Nếu Claude Code chưa cài, hết phiên, gặp lỗi hoặc đang chờ sau HTTP 429, Quota Pulse tìm mẫu gần nhất của tổ chức đang chọn trong Desktop. Dòng **DESKTOP · 14:25** trong popup cho biết giờ Desktop ghi số liệu. Có thể xem trực tiếp trong **Settings → Usage**. Mở lại Quota Pulse vẫn giữ lịch chờ của API.
+
+Ứng dụng dùng trường `lastActiveOrgUuid` trong `config.json` để chọn mẫu từ `plan-usage-history.json` phiên bản 2 trong `$XDG_CONFIG_HOME/Claude` (mặc định `~/.config/Claude`). Định dạng nội bộ có thể thay đổi. Ứng dụng không dùng cookie của Desktop và không ghi mã tổ chức vào snapshot.
+
+Desktop thường ghi mẫu cách nhau 15 phút. Quota Pulse chỉ dùng mẫu trong vòng 20 phút. Tệp này có phần trăm sử dụng, thiếu giờ cấp lại nên vẫn có cảnh báo theo ngưỡng nhưng không dự báo thời điểm cạn quota. Nếu không có mẫu phù hợp, dữ liệu API cũ tối đa 30 phút được đánh dấu là cũ và không kích hoạt cảnh báo.
+
+### Antigravity và dữ liệu hoạt động
 
 Với Antigravity, app chỉ gọi `AGY_CLI_DISABLE_AUTO_UPDATE=true agy -p "/usage" --output-format json`. Chạy được cả khi đóng app Antigravity, không đụng Google OAuth token, không gọi thẳng Google cloud và không gắn CDP debugger (xem [docs/antigravity-cli.md](docs/antigravity-cli.md)).
 

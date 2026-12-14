@@ -107,10 +107,20 @@ Closing (`×`) or minimizing (`—`) sends the popup to the Ubuntu AppIndicator 
 | Provider | Quota source | Local activity / report source |
 |---|---|---|
 | **Codex** | Spawns local `codex app-server` (no token extraction) | Rollout JSONL and `session_index.jsonl` under `~/.codex/` |
-| **Claude** | Reads local OAuth access token from `~/.claude/.credentials.json` (or `$CLAUDE_CONFIG_DIR`) and calls `https://api.anthropic.com/api/oauth/usage` | Session JSONL and `subagents/` under `~/.claude/projects/` |
+| **Claude** | Claude Code OAuth, with local Claude Desktop usage history as a fallback | Session JSONL and `subagents/` under `~/.claude/projects/` |
 | **Antigravity** | Runs official CLI `agy -p "/usage" --output-format json` only | Trajectory/brain logs under `~/.gemini/antigravity/brain` and `~/.config/orca/agy-sessions/*/brain` |
 
-Quota Pulse runs entirely on your machine with no account system, backend, or telemetry. For Claude, sign in once with Claude Code (`claude`); Quota Pulse reads the CLI's local token in memory only to query usage (matching the local `claude-code/<version>` User-Agent to avoid HTTP 429) and never logs, caches, or uploads it.
+Quota Pulse has no account system or telemetry. For Claude Code it reads local OAuth credentials from `~/.claude/.credentials.json` (or `$CLAUDE_CONFIG_DIR`) to query `https://api.anthropic.com/api/oauth/usage`. It skips requests once the recorded `expiresAt` has passed and leaves sign-in and renewal to Claude Code.
+
+### Using Claude Desktop on Linux (source builds after v0.1.4)
+
+You can sign in to Claude Desktop alone. When Claude Code is missing, signed out, expired, unavailable or waiting after HTTP 429, Quota Pulse checks the latest sample for the active Desktop organization. **DESKTOP · 14:25** in the popup shows when Desktop recorded the sample. Check **Settings → Usage** in Claude for current limits. Restarting Quota Pulse preserves the API retry schedule.
+
+Under `$XDG_CONFIG_HOME/Claude` (default `~/.config/Claude`), Quota Pulse uses `lastActiveOrgUuid` from `config.json` to select a sample in `plan-usage-history.json` version 2. This internal format may change. Quota Pulse uses no Desktop cookies and keeps organization IDs out of snapshots.
+
+Desktop typically records samples 15 minutes apart. Quota Pulse accepts samples up to 20 minutes old. These samples support percentage thresholds but lack the reset times needed for depletion forecasts. If no suitable sample exists, API readings up to 30 minutes old can appear as stale, with alerts suppressed.
+
+### Antigravity and activity data
 
 For Antigravity, it only invokes `AGY_CLI_DISABLE_AUTO_UPDATE=true agy -p "/usage" --output-format json`. It works even when the Antigravity app is closed, never touches Google OAuth tokens, never calls Google cloud endpoints directly, and never attaches CDP debuggers (see [docs/antigravity-cli.md](docs/antigravity-cli.md)).
 

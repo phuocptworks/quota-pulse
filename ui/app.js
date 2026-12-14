@@ -57,6 +57,8 @@ const I18N = {
     donut7d: '7-DAY TOKENS',
     donutEvents: 'EVENTS',
     noReset: 'No reset time',
+    desktopUsage: 'Open Claude Desktop → Settings → Usage to check your limits and reset times.',
+    desktopReset: 'See reset times in Claude Desktop → Settings → Usage.',
     paceAhead: (d) => `+${d}% ahead`,
     paceBehind: (d) => `${d}% behind`,
     paceEven: 'on pace',
@@ -139,6 +141,8 @@ const I18N = {
     donut7d: 'TOKENS 7 NGÀY',
     donutEvents: 'MỐC',
     noReset: 'Không có mốc reset',
+    desktopUsage: 'Mở Claude Desktop → Settings → Usage để xem hạn mức và giờ cấp lại.',
+    desktopReset: 'Xem giờ cấp lại trong Claude Desktop → Settings → Usage.',
     paceAhead: (d) => `+${d}% dư nhịp`,
     paceBehind: (d) => `${d}% vượt nhịp`,
     paceEven: 'đúng nhịp',
@@ -454,7 +458,11 @@ function buildProviderCard(id, p) {
   const srcLabel = p.quotaSource
     ? p.quotaSource.toUpperCase()
     : (id === 'codex' ? 'APP-SERVER' : id === 'antigravity' ? 'CLI.USAGE' : 'LOCAL');
-  head.append(headLeft, el('span', 'p-src', srcLabel));
+  const sampleMs = Date.parse(p.quotaSampledAt ?? '');
+  const sampleTime = Number.isFinite(sampleMs)
+    ? new Date(sampleMs).toLocaleTimeString(dict().locale, {hour: '2-digit', minute: '2-digit', hour12: false})
+    : '';
+  head.append(headLeft, el('span', 'p-src', sampleTime ? `${srcLabel} · ${sampleTime}` : srcLabel));
   card.append(head);
 
   const body = el('div', 'p-body');
@@ -466,6 +474,7 @@ function buildProviderCard(id, p) {
   if (!windows.length) {
     const srcHint = id === 'antigravity' ? 'CLI agy /usage' : t('providerQuotaSrc');
     body.append(el('div', 'p-empty', t('quotaNoData', p.error || srcHint)));
+    if (id === 'claude') body.append(el('div', 'meter-sub', t('desktopUsage')));
   } else {
     if (p.stale && p.error) {
       body.append(el('div', 'p-stale-note', p.error));
@@ -507,10 +516,11 @@ function buildProviderCard(id, p) {
       const rateVal = w.id === 'session' ? rates.session : w.id === 'weekly' ? rates.weekly : null;
       const burnTxt = Number.isFinite(rateVal) ? `${Math.round(rateVal * 10) / 10} pp/h` : '';
       sub.append(el('span', '', fmtReset(w.resetsAt)), el('span', '', burnTxt));
-      item.append(sub);
+      if (p.quotaSource !== 'desktop') item.append(sub);
 
       body.append(item);
     }
+    if (p.quotaSource === 'desktop') body.append(el('div', 'meter-sub', t('desktopReset')));
   }
   card.append(body);
 

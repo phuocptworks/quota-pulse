@@ -510,6 +510,7 @@ fn quota_rates_respects_dynamic_refresh_interval_window() {
         error: None,
         stale: false,
         quota_source: None,
+        quota_sampled_at: None,
         activity: Default::default(),
     };
     let prev_230 = Snapshot {
