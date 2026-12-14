@@ -14,27 +14,44 @@ It tracks **Codex**, **Claude**, and **Antigravity** right next to your Dock so 
 
 ---
 
-## Installation (Ubuntu 24.04 amd64, GNOME 46)
+## Installation on Ubuntu 24.04 amd64 (GNOME 46)
 
-1. Download [quota-pulse_0.1.4_amd64.deb](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.4/quota-pulse_0.1.4_amd64.deb) and [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.4/SHA256SUMS.txt) into the same folder. Open a terminal there and run:
+[The December 14, 2026 update to 0.1.4](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.4) includes **Claude Desktop** support on Linux. If you installed the earlier 0.1.4 package, reinstall it to get this feature.
+
+Download [quota-pulse_0.1.4_amd64.deb](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.4/quota-pulse_0.1.4_amd64.deb) and [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.4/SHA256SUMS.txt) into the same empty folder. Open a terminal there and follow the instructions below for your installation. If the SHA256 check fails, the installation stops. Download both files again before retrying.
+
+### Reinstalling 0.1.4
+
+Both packages have the same version number. Use `--reinstall` to install the new download and keep your settings.
+
+```bash
+sha256sum -c SHA256SUMS.txt && sudo apt install --reinstall ./quota-pulse_0.1.4_amd64.deb
+```
+
+**You can stay signed in and skip the GNOME Shell reload.** The Dock widget is unchanged between the two 0.1.4 builds. If the app still uses the previous build, select **Restart Quota Pulse** in the tray menu.
+
+### First installation
+
+1. Verify the package, install it, and check your GNOME session type.
 
    ```bash
    sha256sum -c SHA256SUMS.txt && sudo apt install ./quota-pulse_0.1.4_amd64.deb
    echo "$XDG_SESSION_TYPE"
    ```
 
-2. Load the Dock widget according to what `echo "$XDG_SESSION_TYPE"` printed:
-   - **`wayland`**: save your work, then log out and log back in when convenient. The popup window still works while you wait.
-   - **`x11`**: press `Alt+F2`, type `r`, and hit `Enter`.
+2. Load the Dock widget according to the output of `echo`.
+   - **`wayland`** — Save your work, then log out and back in when convenient. You can use the Quota Pulse popup in the meantime.
+   - **`x11`** — Press `Alt+F2`, type `r`, and press `Enter`.
 
-3. Open **Quota Pulse** from your app launcher. This starts the background service and enables the Dock widget. Make sure you have installed and signed in to the tools you want to monitor (Codex, Claude Code, or Antigravity CLI `agy`), then pick your providers in **Settings**.
+3. Open **Quota Pulse** from the app launcher to start the background service and enable the widget. Choose your providers in **Settings** and sign in to the tools you use.
+   - **Codex** — Codex CLI
+   - **Claude** — [Claude Desktop](#using-claude-desktop-on-linux) or Claude Code
+   - **Antigravity** — Antigravity CLI (`agy`)
 
----
+### Upgrading from 0.1.0 through 0.1.3
 
-## Upgrading (from `0.1.0` to `0.1.3`)
-
-- **If you installed a `.deb` package (`0.1.0` to `0.1.3`):** Run the same `sha256sum` + `sudo apt install` command from Step 1 to upgrade in place. Your existing settings stay intact. Because `0.1.4` changes the Dock widget, run Step 2 afterward so GNOME loads the updated extension.
-- **If you built `0.1.0` manually into `~/.local/`:** Remove the old user-space binary and extension first so they do not override the `.deb` files under `/usr/`:
+- **Installed from a `.deb` package** — Follow steps 1 and 2 under **First installation**. Your settings are preserved. GNOME needs to reload the updated widget to show the new alert colors on the Dock.
+- **Built 0.1.0 manually under `~/.local/`** — Remove the old manual installation first so it does not override the package files under `/usr/`.
 
   ```bash
   gnome-extensions disable quota-pulse@local || true
@@ -42,7 +59,7 @@ It tracks **Codex**, **Claude**, and **Antigravity** right next to your Dock so 
   rm -rf ~/.local/share/gnome-shell/extensions/quota-pulse@local ~/.local/bin/quota-pulse
   ```
 
-  After that, install `quota-pulse_0.1.4_amd64.deb` and reload GNOME Shell as in Step 1 and Step 2.
+  Then follow all three steps under **First installation**.
 
 ---
 
@@ -53,9 +70,12 @@ If the widget does not show up after Step 3, check **Dock Widget: On** in the tr
 ```bash
 gnome-extensions enable quota-pulse@local
 gnome-extensions info quota-pulse@local
+systemctl --user is-active quota-pulse.service
 ```
 
-If the popup freezes, click **Restart Quota Pulse** in the tray menu. More details are in [packaging/README.md](packaging/README.md) and [docs/releases/v0.1.4.md](docs/releases/v0.1.4.md). The background service (`quota-pulse.service`) recovers on its own if it stops writing new snapshots, so avoid force-restarting GNOME Shell just to fix the popup.
+The extension should report `ACTIVE` and the service should return `active`.
+
+If the popup freezes, click **Restart Quota Pulse** in the tray menu. More details are in [packaging/README.md](packaging/README.md) and [the 0.1.4 release notes](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.4). The background service (`quota-pulse.service`) recovers on its own if it stops writing new snapshots, so avoid force-restarting GNOME Shell just to fix the popup.
 
 ---
 
@@ -112,9 +132,9 @@ Closing (`×`) or minimizing (`—`) sends the popup to the Ubuntu AppIndicator 
 
 Quota Pulse has no account system or telemetry. For Claude Code it reads local OAuth credentials from `~/.claude/.credentials.json` (or `$CLAUDE_CONFIG_DIR`) to query `https://api.anthropic.com/api/oauth/usage`. It skips requests once the recorded `expiresAt` has passed and leaves sign-in and renewal to Claude Code.
 
-### Using Claude Desktop on Linux (source builds after v0.1.4)
+### Using Claude Desktop on Linux
 
-You can sign in to Claude Desktop alone. When Claude Code is missing, signed out, expired, unavailable or waiting after HTTP 429, Quota Pulse checks the latest sample for the active Desktop organization. **DESKTOP · 14:25** in the popup shows when Desktop recorded the sample. Check **Settings → Usage** in Claude for current limits. Restarting Quota Pulse preserves the API retry schedule.
+You can sign in to Claude Desktop alone. When Claude Code is missing, signed out, expired, unavailable or waiting after HTTP 429, Quota Pulse checks the latest sample for the active Desktop organization. **DESKTOP · 14:25** in the popup shows when Desktop recorded the sample. Check **Settings → Usage** in Claude Desktop for current limits. Restarting Quota Pulse preserves the API retry schedule.
 
 Under `$XDG_CONFIG_HOME/Claude` (default `~/.config/Claude`), Quota Pulse uses `lastActiveOrgUuid` from `config.json` to select a sample in `plan-usage-history.json` version 2. This internal format may change. Quota Pulse uses no Desktop cookies and keeps organization IDs out of snapshots.
 

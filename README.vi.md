@@ -14,27 +14,44 @@ Quota Pulse nằm cạnh Ubuntu Dock, theo dõi **Codex**, **Claude** và **Anti
 
 ---
 
-## Cài đặt (Ubuntu 24.04 amd64, GNOME 46)
+## Cài đặt trên Ubuntu 24.04 amd64 (GNOME 46)
 
-1. Tải [quota-pulse_0.1.4_amd64.deb](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.4/quota-pulse_0.1.4_amd64.deb) và [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.4/SHA256SUMS.txt) vào cùng một thư mục. Mở Terminal tại đó rồi chạy:
+[Gói 0.1.4 cập nhật ngày 14/12/2026](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.4) đã hỗ trợ **Claude Desktop** trên Linux. Nếu đã cài gói 0.1.4 trước đó, hãy cài đè để nhận tính năng này.
+
+Tải [quota-pulse_0.1.4_amd64.deb](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.4/quota-pulse_0.1.4_amd64.deb) và [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.4/SHA256SUMS.txt) vào cùng một thư mục trống. Mở Terminal tại đó và chọn hướng dẫn phù hợp bên dưới. Nếu kiểm tra SHA256 thất bại, lệnh sẽ dừng trước khi cài. Hãy tải lại cả hai tệp rồi thử lại.
+
+### Cài đè nếu đã dùng 0.1.4
+
+Gói mới vẫn mang số phiên bản `0.1.4`. Dùng `--reinstall` để APT cài lại từ tệp vừa tải và giữ nguyên thiết lập cá nhân.
+
+```bash
+sha256sum -c SHA256SUMS.txt && sudo apt install --reinstall ./quota-pulse_0.1.4_amd64.deb
+```
+
+**Không cần đăng xuất hay nạp lại GNOME Shell** vì mã widget giữ nguyên giữa hai lần phát hành 0.1.4. Nếu ứng dụng chưa nhận bản mới, chọn **Restart Quota Pulse** trong menu khay.
+
+### Cài lần đầu
+
+1. Kiểm tra gói, cài đặt rồi xem loại phiên GNOME.
 
    ```bash
    sha256sum -c SHA256SUMS.txt && sudo apt install ./quota-pulse_0.1.4_amd64.deb
    echo "$XDG_SESSION_TYPE"
    ```
 
-2. Nạp widget trên Dock theo kết quả vừa in ra:
-   - **`wayland`**: lưu công việc rồi đăng xuất và đăng nhập lại khi tiện. Trong lúc chờ, cửa sổ popup Quota Pulse vẫn mở dùng bình thường.
-   - **`x11`**: bấm `Alt+F2`, gõ `r` rồi nhấn `Enter`.
+2. Để GNOME nhận widget, làm theo kết quả của lệnh `echo`.
+   - **`wayland`** — Lưu công việc, đăng xuất rồi đăng nhập lại khi thuận tiện. Trong lúc chờ, bạn vẫn dùng được cửa sổ Quota Pulse.
+   - **`x11`** — Nhấn `Alt+F2`, gõ `r` rồi nhấn `Enter`.
 
-3. Mở **Quota Pulse** từ danh sách ứng dụng để bật dịch vụ nền và widget. Chỉ cần cài và đăng nhập sẵn các công cụ muốn theo dõi (Codex, Claude Code hoặc Antigravity CLI `agy`), rồi chọn provider trong **Settings**.
+3. Mở **Quota Pulse** từ danh sách ứng dụng để khởi động dịch vụ nền và bật widget. Chọn dịch vụ trong **Settings** rồi đăng nhập công cụ tương ứng.
+   - **Codex** — Codex CLI
+   - **Claude** — [Claude Desktop](#dùng-claude-desktop-trên-linux) hoặc Claude Code
+   - **Antigravity** — Antigravity CLI (`agy`)
 
----
+### Nâng cấp từ 0.1.0 đến 0.1.3
 
-## Nâng cấp từ phiên bản cũ (`0.1.0` đến `0.1.3`)
-
-- **Nếu trước đây cài bằng gói `.deb` (`0.1.0` đến `0.1.3`):** Chạy lại đúng lệnh `sha256sum` + `sudo apt install` ở bước 1 để cài đè, các thiết lập cá nhân vẫn được giữ nguyên. Vì bản `0.1.4` có sửa widget nên cần làm thêm bước 2 để GNOME nạp lại giao diện mới.
-- **Nếu bản `0.1.0` trước đây tự build và chép vào `~/.local/`:** Gỡ bản user-space cũ trước để tránh đè lên gói `.deb` trong `/usr/`:
+- **Đã cài bằng gói `.deb`** — Làm theo bước 1 và 2 trong mục **Cài lần đầu**. Thiết lập cá nhân được giữ nguyên. GNOME cần nạp lại widget để hiện màu cảnh báo mới trên Dock.
+- **Đã tự build bản 0.1.0 vào `~/.local/`** — Gỡ bản cài thủ công trước để tránh xung đột với các tệp của gói `.deb` trong `/usr/`.
 
   ```bash
   gnome-extensions disable quota-pulse@local || true
@@ -42,7 +59,7 @@ Quota Pulse nằm cạnh Ubuntu Dock, theo dõi **Codex**, **Claude** và **Anti
   rm -rf ~/.local/share/gnome-shell/extensions/quota-pulse@local ~/.local/bin/quota-pulse
   ```
 
-  Xong thì cài `quota-pulse_0.1.4_amd64.deb` và nạp lại GNOME Shell như bước 1 và bước 2.
+  Sau đó làm theo cả ba bước trong mục **Cài lần đầu**.
 
 ---
 
@@ -53,9 +70,12 @@ Nếu sau bước 3 vẫn chưa thấy widget, kiểm tra **Dock Widget: On** tr
 ```bash
 gnome-extensions enable quota-pulse@local
 gnome-extensions info quota-pulse@local
+systemctl --user is-active quota-pulse.service
 ```
 
-Nếu popup bị đơ, chọn **Restart Quota Pulse** trong menu khay. Xem thêm [packaging/README.md](packaging/README.md) và [docs/releases/v0.1.4.md](docs/releases/v0.1.4.md). Dịch vụ nền (`quota-pulse.service`) tự khôi phục nếu ngừng ghi dữ liệu mới, nên không cần khởi động lại GNOME Shell chỉ để xử lý lỗi popup.
+Khi hoạt động bình thường, extension có trạng thái `ACTIVE` và dịch vụ trả về `active`.
+
+Nếu popup bị đơ, chọn **Restart Quota Pulse** trong menu khay. Xem thêm [packaging/README.md](packaging/README.md) và [ghi chú phát hành 0.1.4](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.4). Dịch vụ nền (`quota-pulse.service`) tự khôi phục nếu ngừng ghi dữ liệu mới, nên không cần khởi động lại GNOME Shell chỉ để xử lý lỗi popup.
 
 ---
 
@@ -112,9 +132,9 @@ Bấm Đóng (`×`) hoặc Thu nhỏ (`—`) đều thu gọn popup xuống khay
 
 Quota Pulse không có tài khoản riêng hay telemetry. Khi có phiên Claude Code, ứng dụng dùng thông tin OAuth cục bộ trong `~/.claude/.credentials.json` (hoặc `$CLAUDE_CONFIG_DIR`) để hỏi `https://api.anthropic.com/api/oauth/usage`. Ứng dụng bỏ qua yêu cầu khi đã đến `expiresAt` và không tự làm mới phiên đăng nhập.
 
-### Dùng Claude Desktop trên Linux (bản mã nguồn sau v0.1.4)
+### Dùng Claude Desktop trên Linux
 
-Chỉ cần đăng nhập Claude Desktop. Nếu Claude Code chưa cài, hết phiên, gặp lỗi hoặc đang chờ sau HTTP 429, Quota Pulse tìm mẫu gần nhất của tổ chức đang chọn trong Desktop. Dòng **DESKTOP · 14:25** trong popup cho biết giờ Desktop ghi số liệu. Có thể xem trực tiếp trong **Settings → Usage**. Mở lại Quota Pulse vẫn giữ lịch chờ của API.
+Chỉ cần đăng nhập Claude Desktop. Nếu Claude Code chưa cài, hết phiên, gặp lỗi hoặc đang chờ sau HTTP 429, Quota Pulse tìm mẫu gần nhất của tổ chức đang chọn trong Desktop. Dòng **DESKTOP · 14:25** trong popup cho biết giờ Desktop ghi số liệu. Để đối chiếu số liệu, mở **Settings → Usage** trong Claude Desktop. Mở lại Quota Pulse vẫn giữ lịch chờ của API.
 
 Ứng dụng dùng trường `lastActiveOrgUuid` trong `config.json` để chọn mẫu từ `plan-usage-history.json` phiên bản 2 trong `$XDG_CONFIG_HOME/Claude` (mặc định `~/.config/Claude`). Định dạng nội bộ có thể thay đổi. Ứng dụng không dùng cookie của Desktop và không ghi mã tổ chức vào snapshot.
 
