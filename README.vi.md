@@ -12,6 +12,8 @@
 
 Quota Pulse nằm cạnh Ubuntu Dock, theo dõi **Codex**, **Claude** và **Antigravity** để xem nhanh quota còn lại, nhịp tiêu thụ, độ ấm cache và các phiên đang chạy mà không cần mở terminal.
 
+![Dock Widgets trên GNOME với quota Codex bên trái, phiên đặt vé và mức dùng token bên phải](docs/screenshots/dock-vi.png)
+
 ![Tổng quan so sánh hạn mức phiên và tuần của ba nguồn. Codex có thể hết quota trước giờ cấp lại 1 giờ 40 phút.](docs/screenshots/overview-vi.png)
 
 *Tất cả ảnh minh họa đều dùng dữ liệu giả lập.*
@@ -33,7 +35,7 @@ Tải [quota-pulse_0.1.5_amd64.deb](https://github.com/phuocptworks/quota-pulse/
    echo "$XDG_SESSION_TYPE"
    ```
 
-2. Để GNOME nhận widget, làm theo kết quả của lệnh `echo`.
+2. Gói `.deb` đã có sẵn tiện ích GNOME của Quota Pulse. Để GNOME nạp tiện ích, làm theo hướng dẫn cho loại phiên của bạn.
    - **`wayland`** — Lưu công việc, đăng xuất rồi đăng nhập lại khi thuận tiện. Trong lúc chờ, bạn vẫn dùng được cửa sổ Quota Pulse.
    - **`x11`** — Nhấn `Alt+F2`, gõ `r` rồi nhấn `Enter`.
 
@@ -103,17 +105,24 @@ Mỗi kênh chỉ báo một lần cho từng mức tăng dần trong một chu 
 
 Tin báo quota qua Telegram chỉ chứa tên dịch vụ, loại hạn mức, phần trăm và giờ dự báo/cấp lại. Prompt, lệnh, tên phiên hay đường dẫn dự án không bao giờ được gửi đi. Cấu hình thường lưu ở `~/.config/quota-pulse/alerts.json`, lịch sử lưu ở `~/.local/state/quota-pulse/alerts.json`.
 
-### Widget Ubuntu Dock
+### Dock Widgets
 
 Widget tự căn theo cả 4 cạnh Dock. Với Dock trên/dưới, hai khung Quota và Activity nằm cạnh nhau; với Dock trái/phải, hai khung xếp dọc và mở rộng khi rê chuột. Giữ `Ctrl` kéo một khung sang đầu kia để đổi chỗ.
 
-- **Quota** hiện phần trăm còn lại và giờ reset khi đủ chỗ.
+- **Quota** hiện phần trăm đã dùng hoặc còn lại và thời điểm cấp lại khi đủ chỗ.
 - **Agent Activity** hiện phiên đang chạy, provider và trạng thái.
 - **Temp** theo dõi độ ấm cache, context và Burn.
 
 Chọn Graphite Apricot (mặc định), Apricot Warm hoặc Graphite Blue trong **Cài đặt**. [Dock Widgets](extension/README.md)
 
 ### Cửa sổ ứng dụng · Compact (490 px) / Full View (854 px)
+
+<details>
+<summary>Xem giao diện thu gọn (490 px)</summary>
+
+<img src="docs/screenshots/compact-vi.png" width="490" alt="Tổng quan thu gọn xếp hạn mức phiên và tuần theo chiều dọc cho từng nguồn" />
+
+</details>
 
 - **Tổng quan** hiển thị quota phiên và tuần, nhịp dùng, dự báo và biểu đồ token 1D/7D. Chuyển sang Full View để xem hai hạn mức cạnh nhau.
 - **Cài đặt → Chia sẻ** cho phép chọn một hoặc tất cả nguồn, tin nhắn hoặc JSON và dự báo nếu có. Kiểm tra bản xem trước rồi sao chép vào Chat, Work hoặc Cowork. Bản sao dùng UTC. Nếu dữ liệu cũ, chọn riêng nguồn còn mới hoặc chờ cập nhật.

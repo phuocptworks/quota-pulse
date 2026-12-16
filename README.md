@@ -12,6 +12,8 @@ Desktop and Ubuntu Dock monitor for AI coding quotas, token burn, and active age
 
 It tracks **Codex**, **Claude**, and **Antigravity** right next to your Dock so you can check remaining quota, burn rate, cache warmth, and running sessions without opening a terminal.
 
+![GNOME Dock Widgets with Codex quota on the left and a ticket booking session with cache and token usage on the right](docs/screenshots/dock-en.png)
+
 ![Overview compares session and weekly limits across three providers. Codex may run out 1 hour 40 minutes before reset.](docs/screenshots/overview-en.png)
 
 *All screenshots use simulated data.*
@@ -33,7 +35,7 @@ Download [quota-pulse_0.1.5_amd64.deb](https://github.com/phuocptworks/quota-pul
    echo "$XDG_SESSION_TYPE"
    ```
 
-2. Load the Dock widget according to the output of `echo`.
+2. The `.deb` includes the Quota Pulse GNOME extension. To load it, follow the instructions for your session.
    - **`wayland`** — Save your work, then log out and back in when convenient. You can use the Quota Pulse popup in the meantime.
    - **`x11`** — Press `Alt+F2`, type `r`, and press `Enter`.
 
@@ -103,17 +105,24 @@ To set up Telegram, open **Settings → Alerts → Manage Telegram bot**, paste 
 
 Telegram quota alerts only contain the provider name, quota window, percentage, and forecast or reset time. Prompts, commands, session titles, and project paths are never sent. Non-secret config is stored in `~/.config/quota-pulse/alerts.json`, and delivery history is stored in `~/.local/state/quota-pulse/alerts.json`.
 
-### Ubuntu Dock Widget
+### Dock Widgets
 
 The widget adapts to all four Dock edges. On top and bottom Docks, the Quota and Activity pills sit side by side; on left and right Docks, they stack vertically and expand on hover. Hold `Ctrl` and drag one pill onto the other to swap them.
 
-- **Quota** shows remaining percentage and reset time when there is enough room.
+- **Quota** shows the percentage used or left and the reset time when there is enough room.
 - **Agent Activity** shows the active session, provider, and state.
 - **Temp** tracks cache warmth, context size, and Burn.
 
 Choose Graphite Apricot (default), Apricot Warm or Graphite Blue in **Settings**. [Dock Widgets](extension/README.md)
 
 ### Desktop window · Compact (490 px) / Full View (854 px)
+
+<details>
+<summary>View the Compact layout (490 px)</summary>
+
+<img src="docs/screenshots/compact-en.png" width="490" alt="Compact Overview with session and weekly limits stacked for each provider" />
+
+</details>
 
 - **Overview** shows session and weekly quota, pacing, forecasts and a 1D/7D token chart. Switch to Full View to compare both limits side by side.
 - **Settings → Sharing** lets you select one or all sources, a message or JSON and optional forecasts. Review the preview, then copy it into Chat, Work or Cowork. Shared timestamps use UTC. If a source is stale, select a fresh source or wait for a new reading.
