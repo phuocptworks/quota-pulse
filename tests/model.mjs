@@ -330,3 +330,79 @@ assert.equal(quotaColor(0, {dock:false}), '');
 assert.equal(quotaColor(3, {windows:['codex/weekly']}), '');
 assert.equal(quotaColor(12, {critical:12,low:30}), 'qw-pct-crit');
 console.log('6 kiểm tra màu cảnh báo Dock đạt');
+
+const qp = await import('../extension/model.mjs');
+assert.equal(normalizeSettings({dockMonitor: '03'}).dockMonitor, 'primary');
+assert.equal(normalizeSettings({dockMonitor: '3'}).dockMonitor, '3');
+assert.equal(normalizeSettings({dockDensity: 'large'}).dockDensity, 'auto');
+assert.equal(normalizeSettings({}).hoverPreview, true);
+assert.equal(qp.widgetMonitor('focus', 1, 0, 3), 0);
+assert.equal(qp.widgetMonitor('focus', 1, undefined, 3), 1);
+assert.equal(qp.widgetMonitor('3', 1, 0, 3), 2);
+assert.equal(qp.widgetMonitor('3', 1, 0, 2), 1);
+assert.equal(qp.widgetMonitor('primary', 1, 0, 3), 1);
+assert.deepEqual(qp.densityTiers('auto', 48), ['compact','minimal']);
+assert.deepEqual(qp.densityTiers('full', 48), ['full','compact','minimal']);
+assert.deepEqual(qp.densityTiers('full', 40), ['minimal']);
+assert.deepEqual(qp.densityTiers('minimal', 76), ['minimal']);
+assert.equal(qp.fitMinimal({x: 0, width: 350, side: 'left'}, 120).x, 230);
+assert.equal(qp.fitMinimal({x: 20, width: 350, side: 'right'}, 120).x, 20);
+assert.equal(qp.fitMinimal(null, 120), null);
+assert.equal(qp.dockPalette({red: 255, green: 255, blue: 255, alpha: 255}).theme, 'paper');
+assert.equal(qp.dockPalette({red: 0, green: 0, blue: 0, alpha: 1}).background, 'rgba(0, 0, 0, 0.780)');
+assert.equal(qp.dockPalette({red: 0, green: 0, blue: 0, alpha: 0}), null);
+assert.equal(compactSessionActivity(mockSessions, {privacyMode: true}).top, 'Private session');
+assert.equal(compactSessionActivity(mockSessions, {privacyMode: true}).bot, liveDock.bot);
+const area2 = {x: -1920, y: 30, width: 1920, height: 1050};
+const anchor = {x: -1910, y: 44, width: 160, height: 70};
+assert.deepEqual(qp.previewPosition(area2, anchor, 'left', 400, 60), [-1742, 49]);
+assert.deepEqual(qp.previewPosition(area2, anchor, 'top', 400, 60), [-1920, 122]);
+assert.deepEqual(qp.previewPosition(area2, anchor, 'bottom', 400, 60), [-1920, 30]);
+assert.deepEqual(qp.previewPosition(area2, {...anchor, x:-200}, 'right', 400, 60), [-608, 49]);
+console.log('Đạt kiểm tra mật độ, theo màn hình, riêng tư, màu và vị trí xem nhanh');
+
+const {readFileSync} = await import('node:fs');
+const {runInNewContext} = await import('node:vm');
+const {quotaInsight, quotaChoice, trendLine} = runInNewContext(
+    readFileSync(new URL('../ui/insights.js', import.meta.url), 'utf8') + '\n({quotaInsight,quotaChoice,trendLine})');
+const testQuota = (session, weekly, end = 7200) => ({
+    windows: [session, weekly].map((percentRemaining, i) => ({
+        id: i ? 'weekly' : 'session', percentRemaining, resetsAt: new Date(t0 + 3600000).toISOString(),
+    })),
+    activity: {tempMetrics: {quotaTrends: {session: {
+        samples: [[t0/1000-300, session+3], [t0/1000-60, session+1], [t0/1000, session]],
+        depletesAt: t0/1000 + end,
+    }}}},
+});
+const good = testQuota(72, 48);
+const early = testQuota(90, 81, 1200);
+const choose = (p, other = good, ids = ['codex','claude']) =>
+    quotaChoice({codex:p, claude:other}, ids, 20, t0);
+assert.equal(choose(early).pick.id, 'claude');
+assert.equal(choose(testQuota(95, 12)).pick.id, 'claude');
+assert.equal(choose(testQuota(51, 53)).pick.id, 'codex');
+assert.equal(choose(testQuota(80, 20), early).risk.length, 2);
+assert.equal(choose(good), null);
+assert.equal(choose(early, good, ['codex']), null);
+assert.equal(choose({...early, stale: true}), null);
+assert.equal(choose({...early, error: 'failed'}), null);
+assert.equal(choose({...early, windows: early.windows.slice(0,1)}), null);
+assert.equal(choose(testQuota(90, 81, -10)), null);
+assert.equal(quotaInsight(good, good.windows[0], t0 + 481000), null);
+assert.equal(quotaInsight(good, {...good.windows[0], resetsAt: null}, t0).end, null);
+assert.equal(quotaInsight(good, {...good.windows[0], resetsAt: new Date(t0).toISOString()}, t0), null);
+const ramp = quotaInsight(early, early.windows[0], t0);
+assert.equal(ramp.early, true);
+assert.equal(trendLine(ramp.samples, true).last, 10);
+assert.equal(trendLine(ramp.samples, false).minutes, 5);
+assert.equal(trendLine(ramp.samples.slice(1), false), null);
+assert.equal(trendLine([[0,90],[0,81],[60,50]], false), null);
+assert.equal(trendLine([[0,90],[15,90],[60,90]], false).points, '1.0,8.0 16.5,8.0 63.0,8.0');
+const hint = p => qp.quotaPreview(['codex'], new Map([['codex',p]]), {language:'vi',usageDisplay:'used'}, t0)[0];
+assert.match(hint(early), /10% đã dùng.*Hết sau ~20m/);
+assert.match(hint(good), /Đủ tới lúc cấp lại/);
+assert.match(hint({...early,stale:true}), /Thiếu dữ liệu mới/);
+console.log('Đạt kiểm tra dự báo, khuyến nghị, dữ liệu cũ và đồ thị quota');
+
+assert.equal(resolveTempState({tempMetrics: {idleSeconds: 17 * 3600, coldRisk: true}}).warn, false);
+assert.equal(resolveTempState({tempMetrics: {idleSeconds: 17 * 3600, coldRisk: true}}).state, 'IDLE');

@@ -4,51 +4,70 @@
   <meta charset="utf-8">
   <title>Quota Pulse</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="handoff.css">
+  <link rel="stylesheet" href="pulse.css">
+  <link rel="stylesheet" href="desktop.css">
+  <link rel="stylesheet" href="settings.css">
 </head>
 <body>
   <header class="whead">
-    <span class="brand">QUOTA-PULSE // 0.1.4</span>
+    <nav class="top-tabs" id="top-tabs">
+      <button class="top-tab active" data-view="overview"></button>
+      <button class="top-tab" data-view="activity"></button>
+      <button class="top-tab" data-view="report"></button>
+      <button class="top-tab" data-view="handover"></button>
+    </nav>
     <div class="whead-right">
-      <span id="live-stamp" class="mono-muted">● STANDBY</span>
-      <button id="refresh" class="icon-btn" type="button" title="Refresh">↻</button>
+      <button id="privacy" disabled></button>
+      <button id="refresh" data-icon="refresh"></button>
+      <button data-view="settings" data-icon="settings"></button>
+      <button id="expand"></button>
     </div>
   </header>
-
-  <nav class="top-tabs" id="top-tabs">
-    <button class="top-tab active" data-view="overview" type="button">Overview</button>
-    <button class="top-tab" data-view="activity" type="button">Activity</button>
-    <button class="top-tab" data-view="report" type="button">Reports</button>
-    <button class="top-tab" data-view="settings" type="button">Settings</button>
-  </nav>
-
+  <output id="feedback" role="status" hidden></output>
+  <div id="privacy-banner" role="status" hidden>
+    <span id="privacy-state"></span>
+    <button id="privacy-off"></button>
+  </div>
   <main class="wbody">
-    <!-- VIEW 1: OVERVIEW -->
     <section id="view-overview" class="view active">
       <div id="hero-donut" class="hero-card"></div>
-      <div id="provider-cards" class="prov-cards"></div>
+      <div class="forecast"><button id="advice" aria-expanded="false"></button>
+        <button id="to-share"></button><button id="to-handoff"></button></div>
+      <div id="guide" hidden></div>
+      <div id="timeline"></div>
+      <div id="sources"></div>
+      <details id="mini-history"><summary></summary><div id="summary-chart"></div></details>
     </section>
-
+        <section class="view" id="view-handover">
+      <button id="reveal" hidden></button>
+      <label id="source-field"><span id="source-label"></span><select id="sessions"></select></label>
+      <p id="session-quota"></p><div id="handoff-host"></div>
+    </section>
     <!-- VIEW 2: ACTIVITY -->
     <section id="view-activity" class="view">
       <div class="act-head">
         <span id="act-summary" class="mono-muted">0 recent sessions</span>
+        <button id="ho-new" class="ho-trigger" type="button" hidden></button>
       </div>
       <div id="activity-list" class="act-list"></div>
     </section>
 
     <!-- VIEW 2: REPORT -->
     <section id="view-report" class="view">
+      <div id="report-chart"></div>
       <form id="report-form" class="report-form">
+        <strong id="report-range"></strong>
+        <div class="s-seg">
+          <button class="s-opt" type="button" id="rep-7d">7D</button>
+          <button class="s-opt" type="button" id="rep-30d">30D</button>
+        </div>
         <div class="report-dates">
-          <input name="from" type="date" required aria-label="From date">
-          <span class="mono-muted">→</span>
-          <input name="to" type="date" required aria-label="To date">
+          <button type="button" id="rep-from" aria-controls="rep-calendar" aria-expanded="false"></button>
+          <span aria-hidden="true">→</span>
+          <button type="button" id="rep-to" aria-controls="rep-calendar" aria-expanded="false"></button>
         </div>
-        <div class="report-actions">
-          <button class="seg-mini" type="button" id="rep-7d">7D</button>
-          <button class="seg-mini" type="button" id="rep-30d">30D</button>
-          <button class="seg-mini primary" type="submit" id="rep-submit">VIEW</button>
-        </div>
+        <div id="rep-calendar" hidden></div>
       </form>
       <div id="report-output"></div>
     </section>
@@ -60,19 +79,35 @@
       <div id="settings-list" class="s-list"></div>
       <p id="settings-note" class="mono-muted">Auto-saved to ~/.config/quota-pulse/settings.json</p>
       </div>
+      <div id="sharing-pane" hidden><div id="view-share">
+
+      <div class="scope"><label><span id="scope-label"></span><select id="scope"></select></label>
+      <label><span id="format-label"></span><select id="format"></select></label></div>
+      <label class="check-line"><input type="checkbox" id="with-forecast"><span id="forecast-label"></span></label>
+      <label><span id="recipient-label"></span><select id="recipient"></select></label>
+      <div class="copy-box"><label for="payload" id="payload-label"></label><small id="char-count"></small>
+      <textarea id="payload" readonly spellcheck="false"></textarea></div>
+      <p id="share-note"></p><output role="status" id="copy-state"></output>
+      <div class="pulse-actions"><button id="copy-quota"></button><button class="primary" id="share-transfer"></button></div>
+      <details><summary>MCP · stdio</summary><pre>quota-pulse --mcp</pre></details>
+      </div></div>
       <div id="alerts-pane" hidden></div>
       <div id="history-pane" hidden></div>
       <output id="alert-result" role="status"></output>
     </section>
   </main>
 
-  <footer class="wfoot">
+  <footer class="wfoot" hidden><time id="live-stamp" hidden></time>
     <span id="status">Reading data…</span>
     <span id="focus-note" class="mono-muted"></span>
   </footer>
 
   <script src="report.js"></script>
   <script src="alerts.js"></script>
+  <script src="insights.js"></script>
+  <script src="handoff.js"></script>
+  <script src="pulse.js"></script>
+  <script src="desktop.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

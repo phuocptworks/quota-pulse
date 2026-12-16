@@ -1,6 +1,11 @@
 const ORDER = ['codex', 'claude', 'antigravity'];
-const NAMES = { claude: 'CLAUDE', codex: 'CODEX', antigravity: 'ANTIGRAVITY' };
-const SHORT_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Anti' };
+const PROVIDER_NAMES = {
+  codex: ['ChatGPT / Codex','Codex'],
+  claude: ['Claude','Claude'],
+  antigravity: ['Antigravity · Gemini','Anti'],
+};
+const NAMES = Object.fromEntries(ORDER.map(id=>[id,PROVIDER_NAMES[id][0]]));
+const SHORT_NAMES = Object.fromEntries(ORDER.map(id=>[id,PROVIDER_NAMES[id][1]]));
 const DONUT_COLORS = {
   codex: 'var(--p-codex)',
   claude: 'var(--p-claude)',
@@ -41,17 +46,16 @@ const I18N = {
     sCacheResetTitle: 'Alert thresholds',
     sCacheResetDesc: 'Reset to defaults (5m / 75% / 40% / 80% / 20%)',
     sCacheResetBtn: 'Reset',
-    repView: 'VIEW',
     repRangeErr: 'Select a range between 1 and 366 days.',
     repLoading: 'Reading local usage logs…',
     repLoadErr: 'Could not load report. Check local sources and date range.',
-    repKpiTokens: 'TOTAL TOKENS',
-    repKpiCache: 'CACHE READ',
-    repKpiEvents: 'EVENTS',
-    repColProvider: 'PROVIDER',
-    repColTokens: 'TOKENS',
-    repColCache: 'CACHE',
-    repColEvents: 'EVENTS',
+    repKpiTokens: 'Total tokens',
+    repKpiCache: 'Cache read',
+    repKpiEvents: 'Events',
+    repColProvider: 'Provider',
+    repColTokens: 'Tokens',
+    repColCache: 'Cache',
+    repColEvents: 'Events',
     repFoot: ({ from, to, err, dup }) => `${from} → ${to} · Errors: ${err} · Dupes: ${dup} · Cost: —`,
     donut1d: "TODAY'S TOKENS",
     donut7d: '7-DAY TOKENS',
@@ -59,8 +63,8 @@ const I18N = {
     noReset: 'No reset time',
     desktopUsage: 'Open Claude Desktop → Settings → Usage to check your limits and reset times.',
     desktopReset: 'See reset times in Claude Desktop → Settings → Usage.',
-    paceAhead: (d) => `+${d}% ahead`,
-    paceBehind: (d) => `${d}% behind`,
+    paceAhead: (d) => `${d} pp under pace`,
+    paceBehind: (d) => `${Math.abs(d)} pp over pace`,
     paceEven: 'on pace',
     waitingBg: 'Waiting for background service…',
     waitingFresh: 'Waiting for fresh data from background service…',
@@ -70,11 +74,11 @@ const I18N = {
     saveErr: 'Failed to save settings to disk.',
     saveNote: 'Auto-saved to ~/.config/quota-pulse/settings.json',
     sLangTitle: 'Language',
-    sLangDesc: 'Interface language for Popup',
+    sLangDesc: 'Interface language',
     sThemeTitle: 'Theme',
-    sThemeDesc: 'Synced across Dock and Popup',
+    sThemeDesc: 'Popup and default widget colors',
     sUsageTitle: 'Percentage display',
-    sUsageDesc: 'Show Remaining (Left) or Used',
+    sUsageDesc: 'Quota labels in the app, tray, Dock and shared text',
     sResetTitle: 'Reset time format',
     sResetDesc: 'Countdown or local clock time',
     sUnfocusTitle: 'When unfocused',
@@ -83,7 +87,7 @@ const I18N = {
     sPinnedDesc: 'Shown when no AI app is focused',
     sEnabledTitle: 'Enabled providers',
     sEnabledDesc: 'Hide unused providers on dock & popup',
-    sSplitTitle: 'Split Ubuntu Dock sides',
+    sSplitTitle: 'Show widgets on both sides',
     sSplitDesc: 'Hold Ctrl and drag to swap the two widgets',
     sPacingTitle: 'Pacing marker (│)',
     sPacingDesc: 'Compare quota left against cycle time',
@@ -125,17 +129,16 @@ const I18N = {
     sCacheResetTitle: 'Mặc định ngưỡng cảnh báo',
     sCacheResetDesc: 'Khôi phục chuẩn (5p / 75% / 40% / 80% / 20%)',
     sCacheResetBtn: 'Mặc định',
-    repView: 'XEM',
     repRangeErr: 'Chọn khoảng từ 1 đến 366 ngày.',
     repLoading: 'Đang đọc báo cáo từ log local…',
     repLoadErr: 'Không đọc được báo cáo. Kiểm tra nguồn local và khoảng ngày.',
-    repKpiTokens: 'TỔNG TOKEN',
-    repKpiCache: 'CACHE READ',
-    repKpiEvents: 'MỐC / LƯỢT',
-    repColProvider: 'PROVIDER',
-    repColTokens: 'TOKEN',
-    repColCache: 'CACHE',
-    repColEvents: 'MỐC',
+    repKpiTokens: 'Tổng token',
+    repKpiCache: 'Cache read',
+    repKpiEvents: 'Mốc / lượt',
+    repColProvider: 'Nguồn',
+    repColTokens: 'Token',
+    repColCache: 'Cache',
+    repColEvents: 'Mốc',
     repFoot: ({ from, to, err, dup }) => `${from} → ${to} · Lỗi: ${err} · Trùng: ${dup} · Chi phí: —`,
     donut1d: 'TOKENS HÔM NAY',
     donut7d: 'TOKENS 7 NGÀY',
@@ -143,8 +146,8 @@ const I18N = {
     noReset: 'Không có mốc reset',
     desktopUsage: 'Mở Claude Desktop → Settings → Usage để xem hạn mức và giờ cấp lại.',
     desktopReset: 'Xem giờ cấp lại trong Claude Desktop → Settings → Usage.',
-    paceAhead: (d) => `+${d}% dư nhịp`,
-    paceBehind: (d) => `${d}% vượt nhịp`,
+    paceAhead: (d) => `${d} điểm dư nhịp`,
+    paceBehind: (d) => `${Math.abs(d)} điểm vượt nhịp`,
     paceEven: 'đúng nhịp',
     waitingBg: 'Đang chờ dữ liệu từ tiến trình nền…',
     waitingFresh: 'Đang chờ dữ liệu mới từ service nền…',
@@ -154,11 +157,11 @@ const I18N = {
     saveErr: 'Không lưu được cài đặt vào đĩa.',
     saveNote: 'Lưu tự động vào ~/.config/quota-pulse/settings.json',
     sLangTitle: 'Ngôn ngữ (Language)',
-    sLangDesc: 'Ngôn ngữ hiển thị cho cửa sổ Popup',
+    sLangDesc: 'Ngôn ngữ giao diện',
     sThemeTitle: 'Bộ giao diện (Theme)',
-    sThemeDesc: 'Đồng bộ giữa thanh Dock và Popup',
+    sThemeDesc: 'Màu popup và màu mặc định của widget',
     sUsageTitle: 'Hiển thị phần trăm',
-    sUsageDesc: 'Còn lại (Left) hoặc Đã dùng (Used)',
+    sUsageDesc: 'Nhãn quota trong ứng dụng, khay, Dock và văn bản chia sẻ',
     sResetTitle: 'Hiển thị mốc reset',
     sResetDesc: 'Đếm ngược hoặc giờ cụ thể',
     sUnfocusTitle: 'Khi không focus AI',
@@ -167,7 +170,7 @@ const I18N = {
     sPinnedDesc: 'Hiện khi không focus ứng dụng AI nào',
     sEnabledTitle: 'Provider đang bật',
     sEnabledDesc: 'Ẩn bớt provider không dùng trên dock & popup',
-    sSplitTitle: 'Chia 2 bên Ubuntu Dock',
+    sSplitTitle: 'Hiện widget ở hai bên',
     sSplitDesc: 'Giữ Ctrl và kéo để đổi chỗ hai widget',
     sPacingTitle: 'Vạch mốc pacing (│)',
     sPacingDesc: 'So mức còn lại với thời gian chu kỳ',
@@ -181,7 +184,12 @@ const I18N = {
 const DEFAULT_SETTINGS = {
   schemaVersion: 1,
   language: 'en',
-  theme: 'obsidian',
+  theme: 'obsidian', appearance:'dark',
+  dockDensity: 'auto',
+  dockMonitor: 'primary',
+  syncDockTheme: false,
+  hoverPreview: true,
+  privacyMode: false,
   usageDisplay: 'left',
   resetDisplay: 'countdown',
   unfocusMode: 'pinned',
@@ -206,11 +214,31 @@ let settings = { ...DEFAULT_SETTINGS };
 let latestSnapshot = null;
 let focusedProvider = null;
 let refreshing = false;
+let monitorCount = 1;
+let dockStatus = 'unsupported';
+let checkingDock = false;
+const widgetsAvailable = () => dockStatus === 'active' || dockStatus === 'standalone';
+
+async function checkDock() {
+  if (checkingDock || document.hidden || !document.querySelector('#view-settings.active')) return;
+  checkingDock = true;
+  try {
+    const next = await window.__TAURI__.core.invoke('dock_status').catch(() => 'unsupported');
+    if (!next || next === dockStatus) return;
+    dockStatus = next;
+    renderSettings(false);
+    const warning = document.querySelector('#dock-warning');
+    if (warning) warning.style.display = widgetsAvailable() ? '' : 'none';
+  } finally {
+    checkingDock = false;
+  }
+}
 
 const openTemp = new Set();
 let donutRange = '1d';
 const donutCache = { '1d': null, '7d': null };
-let donutLoading = false;
+const donutLoading = new Set();
+const donutRetryAt = new Map();
 
 function dict() {
   return I18N[settings.language === 'vi' ? 'vi' : 'en'];
@@ -225,14 +253,8 @@ window.__qwT = t;
 function applyStaticLabels() {
   const d = dict();
   document.documentElement.lang = settings.language === 'vi' ? 'vi' : 'en';
-  const refBtn = document.querySelector('#refresh');
-  if (refBtn) refBtn.title = d.refreshTitle;
-  const tabMap = { overview: d.tabOverview, activity: d.tabActivity, report: d.tabReport, settings: d.tabSettings };
-  document.querySelectorAll('#top-tabs .top-tab').forEach((btn) => {
-    if (tabMap[btn.dataset.view]) btn.textContent = tabMap[btn.dataset.view];
-  });
-  const repSubmit = document.querySelector('#rep-submit');
-  if (repSubmit) repSubmit.textContent = d.repView;
+  Pulse.labels();
+  window.refreshReportDates();
   const note = document.querySelector('#settings-note');
   if (note) note.textContent = d.saveNote;
 }
@@ -240,6 +262,8 @@ function applyStaticLabels() {
 function el(tag, cls, txt) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
+  if (cls === 'chev') node.setAttribute('aria-hidden','true');
+  if (tag === 'button' && cls?.startsWith('s-opt')) node.setAttribute('aria-pressed',String(cls.includes(' on')));
   if (txt != null) node.textContent = txt;
   return node;
 }
@@ -250,6 +274,15 @@ function svgEl(tag, attrs = {}) {
   return node;
 }
 
+function shortDate(d) {
+  if (settings.language === 'vi') return [d.getDate(),d.getMonth()+1,d.getFullYear()].map(n=>String(n).padStart(2,'0')).join('/');
+  return d.toLocaleDateString('en-US',{day:'numeric',month:'short'});
+}
+function localTime(ms, date=false) {
+  if (!Number.isFinite(ms)) return '—';
+  const d=new Date(ms);
+  return (date ? shortDate(d)+', ' : '')+d.toLocaleTimeString(dict().locale,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+}
 function fmtDateLocal(d) {
   return [
     d.getFullYear(),
@@ -284,7 +317,7 @@ function fmtReset(resetsAt) {
   const h = Math.floor((totalMin % 1440) / 60);
   const m = totalMin % 60;
   const cd = d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m`;
-  return settings.resetDisplay === 'clock' ? `Reset ${clock} (${cd})` : `Reset ${cd} · ${clock}`;
+  return alertText('Reset ','Cấp lại ') + (settings.resetDisplay === 'clock' ? `${clock} (${cd})` : `${cd} · ${clock}`);
 }
 
 function cycleRemRatio(windowId, resetsAt) {
@@ -314,7 +347,7 @@ function pacingForecast(windowId, resetsAt, percentRemaining) {
 }
 
 function applyTheme() {
-  document.documentElement.dataset.theme = settings.theme || 'obsidian';
+  Desktop.theme();
 }
 
 /* --- Hero Donut Tokens --- */
@@ -372,8 +405,8 @@ function renderDonut() {
 
   const center = el('div', 'donut-center');
   center.append(
-    el('span', 'donut-total', cached ? fmtTok(totalTok) : (donutLoading ? '…' : '—')),
-    el('span', 'donut-sub', donutRange.toUpperCase()),
+    el('span', 'donut-total', cached ? fmtTok(totalTok) : (donutLoading.has(donutRange) ? '…' : '—')),
+
   );
   wrap.append(center);
   root.append(wrap);
@@ -404,7 +437,8 @@ function renderDonut() {
     left.append(el('span', `dot ${id}`), el('span', '', SHORT_NAMES[id]));
     const val = totals[id];
     const pct = totalTok > 0 ? ` (${Math.round((val / totalTok) * 100)}%)` : '';
-    const rightTxt = cached ? (val > 0 ? `${fmtTok(val)}${pct}` : '0') : '—';
+    const rightTxt = cached ? fmtTok(val) : '—';
+    row.title = pct;
     row.append(left, el('span', 'donut-val', rightTxt));
     legend.append(row);
   }
@@ -416,6 +450,11 @@ function renderDonut() {
     el('span', '', `CACHE READ: ${cacheRate}`),
     el('span', '', `${t('donutEvents')}: ${cached ? totalEvents : '—'}`),
   );
+  if (donutRetryAt.has(donutRange)) {
+    meta.textContent = cached
+      ? alertText('Last saved report · Retry with Refresh', 'Báo cáo cũ · Bấm Làm mới để thử lại')
+      : alertText('Report unavailable · Retry with Refresh', 'Thiếu báo cáo · Bấm Làm mới để thử lại');
+  }
   info.append(meta);
   root.append(info);
 }
@@ -425,7 +464,8 @@ async function loadDonutData(force = false) {
   const cached = donutCache[key];
   if (!force && cached && Date.now() - cached.ts < 60000) return;
 
-  donutLoading = true;
+  if (donutLoading.has(key) || (!force && Date.now() < (donutRetryAt.get(key) ?? 0))) return;
+  donutLoading.add(key);
   renderDonut();
   try {
     const end = new Date();
@@ -439,15 +479,41 @@ async function loadDonutData(force = false) {
       ],
     });
     donutCache[key] = { ts: Date.now(), data: JSON.parse(raw) };
+    donutRetryAt.delete(key);
   } catch (_) {
-    // Keep previous cache on transient error
+    donutRetryAt.set(key, Date.now() + 60000);
   } finally {
-    donutLoading = false;
+    donutLoading.delete(key);
     renderDonut();
   }
 }
 
-/* --- Vertical Provider Cards --- */
+function runwayLabel(info) {
+  if (!info?.end) return '';
+  if (!info.early) return alertText('On track until reset', 'Đủ dùng tới lần cấp lại');
+  const minutes = Math.max(1, Math.ceil((info.end - Date.now()) / 60000));
+  const time = minutes < 60 ? minutes + 'm' : Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm';
+  return alertText('May run out in ~', 'Có thể hết sau ~') + time;
+}
+
+function appendInsight(item, info, usedMode) {
+  if (!info) return;
+  const line = trendLine(info.samples, usedMode);
+  const runway = runwayLabel(info);
+  if (!line && !runway) return;
+  const row = el('div', 'trend-row');
+  if (line) {
+    const desc = Math.round(line.first) + '% → ' + Math.round(line.last) + '%';
+    const svg = svgEl('svg', {viewBox: '0 0 64 16', width: 64, height: 16, role: 'img', 'aria-label': desc});
+    const title = svgEl('title');
+    title.textContent = desc;
+    svg.append(title, svgEl('polyline', {points: line.points, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6}));
+    row.append(svg, el('span', '', line.minutes + alertText(' min', ' phút')));
+  }
+  if (runway) row.append(el('span', info.early ? 'runway early' : 'runway', runway));
+  item.append(row);
+}
+
 function buildProviderCard(id, p) {
   const card = el('article', id === focusedProvider ? 'p-card focused' : 'p-card');
 
@@ -482,7 +548,7 @@ function buildProviderCard(id, p) {
     for (const w of windows) {
       const rem = Math.max(0, Math.min(100, w.percentRemaining));
       const usedMode = settings.usageDisplay === 'used';
-      const val = Math.round(usedMode ? 100 - rem : rem);
+      const val = usedMode ? 100 - rem : rem;
       const lowCrit = Number.isFinite(Number(settings.lowQuotaPercent)) ? Number(settings.lowQuotaPercent) : 20;
       const lowWarn = Math.min(100, lowCrit + 15);
       const sev = rem < lowCrit ? 'crit' : rem < lowWarn ? 'warn' : '';
@@ -490,21 +556,22 @@ function buildProviderCard(id, p) {
       const item = el('div', 'meter-item');
       const top = el('div', 'meter-top');
       const topLeft = el('div', 'meter-top-left');
-      const wTitle = w.id === 'session' ? '5H' : w.id === 'weekly' ? 'WEEKLY' : w.id.toUpperCase();
-      topLeft.append(el('span', 'meter-lbl', `${wTitle} · ${usedMode ? 'USED' : 'LEFT'}`));
+      const wTitle = w.id === 'session' ? alertText('Session','Phiên') : w.id === 'weekly' ? alertText('Week','Tuần') : w.id.toUpperCase();
+      topLeft.append(el('span', 'meter-lbl', wTitle));
 
-      const forecast = pacingForecast(w.id, w.resetsAt, rem);
+      const forecast = p.stale || p.error ? null : pacingForecast(w.id, w.resetsAt, rem);
       if (forecast) topLeft.append(el('span', `pace-tag ${forecast.cls}`, forecast.text));
 
-      top.append(topLeft, el('span', `meter-big ${sev}`, `${val}%`));
+      top.append(topLeft, el('span', `meter-big ${sev}`, quotaLabel(rem,settings)));
       item.append(top);
 
       const gauge = el('div', 'gauge');
       const fill = el('div', `gauge-fill ${sev}`);
-      fill.style.width = `${val}%`;
+      fill.style.width = val + '%';
+      gauge.title = quotaLabel(rem, settings);
       gauge.append(fill);
 
-      const pTick = pacingPct(w.id, w.resetsAt);
+      const pTick = p.stale || p.error ? null : pacingPct(w.id, w.resetsAt);
       if (Number.isFinite(pTick)) {
         const needle = el('span', 'gauge-needle');
         needle.style.left = `${Math.max(1, Math.min(99, pTick))}%`;
@@ -515,9 +582,15 @@ function buildProviderCard(id, p) {
       const sub = el('div', 'meter-sub');
       const rateVal = w.id === 'session' ? rates.session : w.id === 'weekly' ? rates.weekly : null;
       const burnTxt = Number.isFinite(rateVal) ? `${Math.round(rateVal * 10) / 10} pp/h` : '';
-      sub.append(el('span', '', fmtReset(w.resetsAt)), el('span', '', burnTxt));
-      if (p.quotaSource !== 'desktop') item.append(sub);
+      sub.append(el('span', '', p.stale || p.error ? alertText('Last reading','Lần đọc cuối') : fmtReset(w.resetsAt)), el('span', '', p.stale || p.error ? '' : burnTxt));
+      const hours=(Date.parse(w.resetsAt)-Date.now())/3600000;
+      const safe=hours>0 && !p.stale && !p.error ? Math.floor(rem/hours*100)/100 : null;
+      const ratesLabel=sub.lastElementChild;
+      ratesLabel.textContent=[!p.stale&&!p.error&&burnTxt?'Burn '+burnTxt:'Burn —',safe!=null?'Safe Burn '+safe:''].filter(Boolean).join(' · ');
+      ratesLabel.title=alertText('Percentage points per hour · Safe Burn lasts until reset','Điểm % mỗi giờ · Safe Burn là mức đủ đến lần cấp lại');
+      item.append(sub);
 
+      appendInsight(item, quotaInsight(p, w), usedMode);
       body.append(item);
     }
     if (p.quotaSource === 'desktop') body.append(el('div', 'meter-sub', t('desktopReset')));
@@ -533,10 +606,11 @@ function buildProviderCard(id, p) {
   let stateLabel = 'READY';
   let stateWarn = false;
   if (isColdRisk) {
-    stateLabel = 'COLD-RISK';
-    stateWarn = true;
+    stateWarn = !Number.isFinite(m.idleSeconds)||m.idleSeconds<Math.max(3600,coldSecs*2);
+    stateLabel = stateWarn?'COLD-RISK':alertText('Idle','Nghỉ');
   } else if (Number.isFinite(m.cacheHitPercent)) {
-    if (m.cacheHitPercent >= warmPct) stateLabel = 'WARM';
+    if (m.cacheHitPercent >= Math.max(95,warmPct)) stateLabel='HOT';
+    else if (m.cacheHitPercent >= warmPct) stateLabel = 'WARM';
     else if (m.cacheHitPercent < coldPct) {
       stateLabel = 'COLD';
       stateWarn = true;
@@ -549,14 +623,16 @@ function buildProviderCard(id, p) {
 
   const toggleBtn = el('button', 'temp-toggle');
   toggleBtn.type = 'button';
+  toggleBtn.setAttribute('aria-expanded',String(isOpen));
   toggleBtn.append(
-    el('span', stateWarn ? 'temp-summary cold' : 'temp-summary', `${stateLabel} · ${cacheTxt} · ${idleTxt}`),
+    el('span', stateWarn ? 'temp-summary cold' : 'temp-summary', `${stateLabel} · ${cacheTxt} · CTX ${Number.isFinite(m.contextPercent)?Math.round(m.contextPercent)+'%':'—'} · ${idleTxt}`),
     el('span', 'chev', '⌄'),
   );
   toggleBtn.onclick = () => {
     if (openTemp.has(id)) openTemp.delete(id);
     else openTemp.add(id);
     acc.classList.toggle('open', openTemp.has(id));
+    toggleBtn.setAttribute('aria-expanded',String(openTemp.has(id)));
   };
   acc.append(toggleBtn);
 
@@ -586,20 +662,7 @@ function buildProviderCard(id, p) {
 }
 
 function renderOverview() {
-  const root = document.querySelector('#provider-cards');
-  if (!root) return;
-  root.replaceChildren();
-  if (!latestSnapshot) {
-    root.append(el('div', 'empty-box', t('waitingBg')));
-    return;
-  }
-
-  const enabled = ORDER.filter((id) => settings.enabledProviders.includes(id));
-  const list = enabled.length ? enabled : ORDER;
-  for (const id of list) {
-    const p = latestSnapshot.providerQuotas?.[id] ?? {};
-    root.append(buildProviderCard(id, p));
-  }
+  Pulse.render();
 }
 
 function renderAgentIcon(provider, status) {
@@ -632,6 +695,13 @@ function renderActivity() {
   const list = document.querySelector('#activity-list');
   const summary = document.querySelector('#act-summary');
   if (!list) return;
+  const create = document.querySelector('#ho-new');
+  create.hidden = false;
+  create.textContent = alertText('New handoff', 'Tạo bàn giao');
+  create.onclick = () => Pulse.transfer(null);
+
+  // Giữ thứ tự Tab khi danh sách được cập nhật lúc đang chọn phiên.
+  const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.session : null;
   list.replaceChildren();
 
   const all = latestSnapshot?.recentSessions ?? [];
@@ -660,7 +730,7 @@ function renderActivity() {
   for (const s of filtered) {
     let effStatus = s.status;
     if (Number.isFinite(s.idleSeconds)) {
-      const liveCold = s.idleSeconds > coldSecs;
+      const liveCold = s.idleSeconds > coldSecs && s.idleSeconds < Math.max(3600,coldSecs*2);
       if (effStatus === 'idle' && liveCold) effStatus = 'cold_risk';
       else if (effStatus === 'cold_risk' && !liveCold) effStatus = 'idle';
     }
@@ -669,64 +739,101 @@ function renderActivity() {
 
     const main = el('div', 'act-main');
     const top = el('div', 'act-top');
-    top.append(el('span', 'act-title', s.title), el('span', `act-badge ${effStatus}`, badgeText(effStatus)));
+    top.append(el('span', 'act-title', settings.privacyMode ? SHORT_NAMES[s.provider] : s.title), el('span', `act-badge ${effStatus}`, badgeText(effStatus)));
     main.append(top);
 
-    const metaParts = [SHORT_NAMES[s.provider] || s.provider];
+    const metaParts = settings.privacyMode ? [] : [SHORT_NAMES[s.provider] || s.provider];
+    if (!settings.privacyMode && Handoff.shortId(s)) metaParts.push(Handoff.shortId(s));
     if (s.model) metaParts.push(s.model);
-    metaParts.push(s.idleSeconds < 60 ? 'just now' : fmtIdle(s.idleSeconds));
+    metaParts.push(s.idleSeconds < 60 ? alertText('just now', 'vừa xong') : fmtIdle(s.idleSeconds));
     if (Number.isFinite(s.cacheHitPercent)) {
       metaParts.push(`Cache ${Math.round(s.cacheHitPercent)}%`);
     }
     main.append(el('div', 'act-meta', metaParts.join(' · ')));
 
-    const preview = settings.showPromptPreview && s.promptPreview ? s.promptPreview : stepText(effStatus);
+    const preview = !settings.privacyMode && settings.showPromptPreview && s.promptPreview ? s.promptPreview : stepText(effStatus);
     main.append(el('div', 'act-prompt', preview));
 
     if (s.subagentCount > 0) {
       main.append(el('div', 'act-sub', t('actSubagents', s.subagentCount)));
     }
+    if (!settings.privacyMode) {
+      const handoff = el('button', 'ho-trigger', alertText('Handoff', 'Bàn giao'));
+      handoff.type = 'button';
+      handoff.dataset.session = s.id;
+      handoff.setAttribute('aria-label', [handoff.textContent,s.title,Handoff.shortId(s)].filter(Boolean).join(' · '));
+      handoff.onclick = () => Pulse.transfer(s);
+      top.append(handoff);
+    }
     card.append(main);
     list.append(card);
+    if (focusedId && focusedId === s.id) main.querySelector('.ho-trigger')?.focus({preventScroll:true});
   }
 }
 
 /* --- Settings --- */
-async function persistSettings(patch) {
-  settings = { ...settings, ...patch };
-  applyTheme();
-  applyStaticLabels();
-  renderSettings();
-  renderDonut();
-  renderOverview();
-  renderActivity();
-  if (patch.language && window.__rerenderQuotaReport) window.__rerenderQuotaReport();
-  try {
-    settings = await window.__TAURI__.core.invoke('save_settings', { settings });
+// Lưu theo thứ tự, chỉ xác nhận chế độ riêng tư sau khi ghi thành công.
+let settingsQueue = Promise.resolve();
+let saveFailed = false;
+function persistSettings(patch) {
+  settingsQueue = settingsQueue.then(async () => {
+    try {
+      settings = await window.__TAURI__.core.invoke('save_settings', {settings: {...settings, ...patch}});
+      saveFailed = false;
+    } catch (_) {
+      saveFailed = true;
+      Desktop.notice(t('saveErr'));
+      document.querySelector('#status').textContent = t('saveErr');
+    }
     applyTheme();
     applyStaticLabels();
     renderSettings();
     renderDonut();
     renderOverview();
     renderActivity();
-  } catch (_) {
-    document.querySelector('#settings-note').textContent = t('saveErr');
-  }
+    if (saveFailed) document.querySelector('#settings-note').textContent = t('saveErr');
+    if (patch.language || patch.usageDisplay) {
+      Desktop.plot();
+      document.querySelector('#handoff')?.dispatchEvent(new Event('quota-preferences'));
+    }
+    if (patch.language && window.__rerenderQuotaReport) window.__rerenderQuotaReport();
+  });
+  return settingsQueue;
 }
 
-function renderSettings() {
-  renderAlertNav();
-  const list = document.querySelector('#settings-list');
-  list.replaceChildren();
+const openPreferences = new Map();
+
+function preferenceGroup(root, key, title, initiallyOpen = true, caption = '') {
+  const group = el('details', 'pref-group');
+  const summary = el('summary', '', title);
+  if (caption) summary.append(el('small', '', caption));
+  group.open = openPreferences.get(key) ?? initiallyOpen;
+  group.ontoggle = () => {
+    if (group.isConnected) openPreferences.set(key, group.open);
+  };
+  group.append(summary);
+  root.append(group);
+  return group;
+}
+
+function renderSettings(updateNav = true) {
+  if (updateNav) renderAlertNav();
+  const root = document.querySelector('#settings-list');
+  const tr = alertText;
+  root.replaceChildren();
+  let list;
 
   const addSeg = (title, desc, key, options) => {
     const row = el('div', 's-row');
     const left = el('div');
     left.append(el('strong', '', title), el('small', '', desc));
     const seg = el('div', 's-seg');
+    seg.setAttribute('role','group');
+    seg.setAttribute('aria-label',title);
     for (const [val, lbl] of options) {
       const btn = el('button', settings[key] === val ? 's-opt on' : 's-opt', lbl);
       btn.type = 'button';
+      btn.setAttribute('aria-pressed', String(settings[key] === val));
       btn.onclick = () => persistSettings({ [key]: val });
       seg.append(btn);
     }
@@ -740,6 +847,9 @@ function renderSettings() {
     left.append(el('strong', '', title), el('small', '', desc));
     const sw = el('button', settings[key] ? 'sw on' : 'sw');
     sw.type = 'button';
+    sw.setAttribute('aria-label', title);
+    sw.setAttribute('role','switch');
+    sw.setAttribute('aria-checked', String(settings[key]));
     sw.onclick = () => persistSettings({ [key]: !settings[key] });
     row.append(left, sw);
     list.append(row);
@@ -754,6 +864,8 @@ function renderSettings() {
       const on = settings[key].includes(id);
       const btn = el('button', on ? 's-opt on' : 's-opt', SHORT_NAMES[id]);
       btn.type = 'button';
+      btn.setAttribute('aria-pressed', String(on));
+      btn.disabled = key === 'pinnedProviders' && !settings.enabledProviders.includes(id);
       btn.onclick = () => {
         const cur = [...settings[key]];
         const next = cur.includes(id) ? (cur.length > 1 ? cur.filter((x) => x !== id) : cur) : [...cur, id];
@@ -771,6 +883,7 @@ function renderSettings() {
     left.append(el('strong', '', title), el('small', '', desc));
     const wrap = el('div', 's-num-wrap');
     const input = el('input', 's-num');
+    input.setAttribute('aria-label',title);
     input.type = 'number';
     input.min = String(min);
     input.max = String(max);
@@ -805,16 +918,77 @@ function renderSettings() {
     list.append(row);
   };
 
-  addSeg(t('sLangTitle'), t('sLangDesc'), 'language', [['en', 'EN'], ['vi', 'VI']]);
-  addSeg(t('sThemeTitle'), t('sThemeDesc'), 'theme', [['obsidian', 'OBS'], ['warm', 'WARM'], ['paper', 'PAPER']]);
-  addSeg(t('sUsageTitle'), t('sUsageDesc'), 'usageDisplay', [['left', 'LEFT'], ['used', 'USED']]);
-  addSeg(t('sResetTitle'), t('sResetDesc'), 'resetDisplay', [['countdown', '3h14m'], ['clock', '13:28']]);
-  addSeg(t('sUnfocusTitle'), t('sUnfocusDesc'), 'unfocusMode', [['pinned', 'PIN'], ['collapse', 'BAR'], ['last', 'LAST']]);
-  addMulti(t('sPinnedTitle'), t('sPinnedDesc'), 'pinnedProviders');
-  addMulti(t('sEnabledTitle'), t('sEnabledDesc'), 'enabledProviders');
-  addSwitch(t('sSplitTitle'), t('sSplitDesc'), 'splitDock');
-  addSwitch(t('sPacingTitle'), t('sPacingDesc'), 'showPacing');
+  const addSelect = (title, desc, key, choices) => {
+    const row = el('label', 's-row');
+    const left = el('div');
+    left.append(el('strong', '', title), el('small', '', desc));
+    const select = el('select', 'dock-select');
+    select.setAttribute('aria-label', title);
+    for (const [value, text] of choices) select.add(new Option(text, value));
+    select.value = settings[key];
+    select.onchange = () => persistSettings({[key]: select.value});
+    row.append(left, select);
+    list.append(row);
+  };
+  list = preferenceGroup(root, 'quota', tr('Quota display', 'Hiển thị quota'));
+  addMulti(tr('Providers','Nguồn theo dõi'), '', 'enabledProviders');
+  addSeg(tr('Percentage display','Hiển thị phần trăm'), tr('App, Dock, tray and shared text','Ứng dụng, Dock, khay và nội dung chia sẻ'), 'usageDisplay', [['left', tr('Left','Còn')], ['used', tr('Used','Đã dùng')]]);
+  addSeg(tr('Reset time','Giờ cấp lại'), '', 'resetDisplay', [['countdown', '3h14m'], ['clock', '13:28']]);
+  addSwitch(tr('Pace marker','Vạch nhịp sử dụng'), '', 'showPacing');
+
+  if (dockStatus !== 'unsupported') {
+    list = preferenceGroup(root, 'dock', 'Dock Widgets');
+    const notice = (title, hint) => {
+      const row = el('div', 's-row');
+      const info = el('div');
+      info.append(el('strong', '', title), el('small', '', hint));
+      row.append(info);
+      list.append(row);
+    };
+    if (dockStatus === 'missing') {
+      notice(tr('Extension not detected','Chưa tìm thấy tiện ích'),
+        tr('Install the Quota Pulse extension. If just installed, sign out and back in.',
+          'Cài tiện ích Quota Pulse. Nếu vừa cài, hãy đăng xuất rồi đăng nhập lại.'));
+    } else if (dockStatus === 'disabled') {
+      notice(tr('Extension is off','Tiện ích đang tắt'),
+        tr('Open Extensions and enable Quota Pulse.', 'Mở Extensions và bật Quota Pulse.'));
+    } else if (!widgetsAvailable()) {
+      notice(tr('Widgets unavailable','Widget chưa khả dụng'),
+        tr('Check Quota Pulse in GNOME Extensions.', 'Kiểm tra Quota Pulse trong GNOME Extensions.'));
+    } else {
+      if (dockStatus === 'standalone') {
+        notice(tr('Standalone widgets','Widget độc lập'),
+          tr('Enable Ubuntu Dock or Dash to Dock to match its background.',
+            'Bật Ubuntu Dock hoặc Dash to Dock để đồng bộ màu nền.'));
+      }
+      addSeg(tr('When no AI app is active','Khi rời ứng dụng AI'), '', 'unfocusMode',
+        [['pinned', tr('Pin','Ghim')], ['collapse', tr('Bar','Thu gọn')], ['last', tr('Last','Gần nhất')]]);
+      if (settings.unfocusMode === 'pinned') {
+        addMulti(tr('Pinned providers','Nguồn ghim'), '', 'pinnedProviders');
+        list.lastElementChild.classList.add('dependent');
+      }
+      addSelect(tr('Widget density','Mật độ widget'), '', 'dockDensity',
+        [['auto', tr('Auto', 'Tự động')], ['full', tr('Full', 'Đầy đủ')], ['compact', tr('Compact', 'Thu gọn')], ['minimal', tr('Minimal', 'Tối giản')]]);
+      const screens = [['primary', tr('Primary', 'Màn hình chính')], ['focus', tr('Follow window', 'Theo cửa sổ')]];
+      for (let n = 1; n <= monitorCount; n++) screens.push([String(n), tr('Display ', 'Màn hình ') + n]);
+      if (!screens.some(([v]) => v === settings.dockMonitor)) screens.push([settings.dockMonitor, tr('Disconnected', 'Đã ngắt kết nối')]);
+      addSelect(tr('Display','Màn hình'), '', 'dockMonitor', screens);
+      if (dockStatus === 'active') addSwitch(tr('Match Dock background','Dùng màu nền Dock'), '', 'syncDockTheme');
+      addSwitch(tr('Hover preview','Xem khi rê chuột'), tr('Show reset time and forecast','Hiện giờ cấp lại và dự báo'), 'hoverPreview');
+      addSwitch(t('sSplitTitle'), t('sSplitDesc'), 'splitDock');
+
+    }
+  }
+
+  list = preferenceGroup(root, 'appearance', tr('Language & appearance','Ngôn ngữ và giao diện'), false,
+    settings.language.toUpperCase() + ' · ' + Desktop.themeName());
+  addSeg(tr('Language','Ngôn ngữ'), '', 'language', [['en', 'EN'], ['vi', 'VI']]);
+  addSeg(tr('Appearance','Chế độ màu'),'','appearance',[['dark',tr('Dark','Tối')],['light',tr('Light','Sáng')],['system',tr('System','Hệ thống')]]);
+  Desktop.swatches(list);
+
+  list = preferenceGroup(root, 'privacy', tr('Session privacy','Quyền riêng tư của phiên'), false);
   addSwitch(t('sPromptTitle'), t('sPromptDesc'), 'showPromptPreview');
+  list = preferenceGroup(root, 'limits', tr('Cache, context & quota thresholds','Ngưỡng cache, ngữ cảnh và quota'), false);
   addNumber(t('sColdMinTitle'), t('sColdMinDesc'), 'coldRiskMinutes', 1, 1440, settings.language === 'vi' ? 'phút' : 'min');
   addNumber(t('sWarmPctTitle'), t('sWarmPctDesc'), 'warmCachePercent', 1, 100, '%');
   addNumber(t('sColdPctTitle'), t('sColdPctDesc'), 'coldCachePercent', 0, 99, '%');
@@ -838,35 +1012,41 @@ function renderSettings() {
     row.append(left, seg);
     list.append(row);
   }
-  addSeg(t('sIntervalTitle'), t('sIntervalDesc'), 'refreshIntervalSec', [[60, '60s'], [120, '120s'], [180, '180s']]);
+  list = preferenceGroup(root, 'system', tr('Startup & refresh','Khởi động và cập nhật'), false, settings.refreshIntervalSec + 's');
   addSwitch(t('sAutostartTitle'), t('sAutostartDesc'), 'launchAtLogin');
+  addSeg(t('sIntervalTitle'), t('sIntervalDesc'), 'refreshIntervalSec', [[60, '60s'], [120, '120s'], [180, '180s']]);
 }
 
 /* --- Polling & Init --- */
 async function refresh(forceDonut = false) {
-  if (refreshing || document.hidden) return;
+  if (refreshing || (document.hidden && !forceDonut)) return;
   refreshing = true;
   const status = document.querySelector('#status');
   const live = document.querySelector('#live-stamp');
   try {
     const invoke = window.__TAURI__.core.invoke;
-    latestSnapshot = await invoke('snapshot');
+    latestSnapshot = Pulse.accept(await invoke('snapshot'));
     try {
       focusedProvider = await invoke('focused_provider');
     } catch (_) {}
     renderOverview();
     renderActivity();
     loadDonutData(forceDonut);
+    if(document.querySelector('#view-report.active')||document.querySelector('#mini-history').open)Desktop.history(forceDonut);
     const ts = new Date(latestSnapshot.updatedAt).toLocaleTimeString(dict().locale, { hour12: false });
-    status.textContent = t('updatedAt', ts);
-    live.textContent = `● LIVE ${ts}`;
-    document.querySelector('#focus-note').textContent = focusedProvider ? `FOCUS: ${NAMES[focusedProvider]}` : 'ALL PROVIDERS';
+    status.closest('footer').hidden=!saveFailed;
+    status.textContent = saveFailed ? t('saveErr') : t('updatedAt', ts);
+    live.textContent = ts;
+    document.querySelector('#focus-note').textContent = focusedProvider && !settings.privacyMode ? SHORT_NAMES[focusedProvider] : '';
   } catch (_) {
-    latestSnapshot = null;
+    status.closest('footer').hidden=false;
+    Pulse.offline();
     renderOverview();
     renderActivity();
-    status.textContent = t('waitingFresh');
-    live.textContent = '○ WAITING';
+    status.textContent = saveFailed ? t('saveErr') : t('waitingFresh');
+    live.textContent = alertText('Offline','Mất kết nối');
+    document.querySelector('#focus-note').textContent = '';
+    if (!saveFailed && latestSnapshot) status.textContent = alertText('Last reading','Lần đọc cuối')+' · '+new Date(latestSnapshot.updatedAt).toLocaleTimeString(dict().locale);
   } finally {
     refreshing = false;
   }
@@ -876,24 +1056,44 @@ async function init() {
   try {
     settings = { ...DEFAULT_SETTINGS, ...(await window.__TAURI__.core.invoke('get_settings')) };
   } catch (_) {}
+  Desktop.init();
+  Pulse.init();
+  const privacy = document.querySelector('#privacy');
+  privacy.disabled = false;
+
   applyTheme();
   applyStaticLabels();
   renderSettings();
   renderDonut();
 
-  document.querySelectorAll('#top-tabs .top-tab').forEach((btn) => {
+  document.querySelectorAll('button[data-view]').forEach((btn) => {
     btn.onclick = () => {
       const target = btn.dataset.view;
-      document.querySelectorAll('#top-tabs .top-tab').forEach((b) => b.classList.toggle('active', b === btn));
+      Pulse.navigate(target);
+      document.querySelectorAll('button[data-view]').forEach((b) => b.classList.toggle('active', b === btn));
       document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${target}`));
       document.querySelector('.wbody').scrollTop = 0;
-      if (target === 'settings') renderAlertNav();
-      if (target === 'report' && window.__loadQuotaReport) window.__loadQuotaReport();
+      if (target === 'settings') {
+        renderAlertNav();
+        checkDock();
+        window.__TAURI__.core.invoke('monitor_count').then(count => {
+          if (count !== monitorCount && Number.isInteger(count)) {
+            monitorCount = count;
+            if (alertPane === 'general') renderSettings();
+          }
+        }).catch(() => {});
+      }
+      if (target === 'report' && window.__loadQuotaReport) {Desktop.history();window.__loadQuotaReport();}
     };
   });
 
   document.querySelector('#refresh').onclick = () => refresh(true);
   await refresh(true);
+  const action=await window.__TAURI__.core.invoke('initial_action').catch(()=>null);
+  if(action)window.quickAction(action);
+  window.addEventListener('focus', checkDock);
+  document.addEventListener('visibilitychange', checkDock);
+  document.addEventListener('visibilitychange', () => refresh(false));
   setInterval(() => refresh(false), 2000);
 }
 

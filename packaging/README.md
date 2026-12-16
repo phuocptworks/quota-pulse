@@ -38,7 +38,7 @@ Mẫu mới báo lỗi riêng của provider vẫn là một lần ghi thành c�
 Dùng `python3 tests/package_update.py` với đường dẫn gói mới. Có thể truyền thêm các gói cũ để đối chiếu những thành phần thay đổi khi nâng cấp. Bài thử tray cần `xvfb`, `xdotool`, `python3-dbus` và một session D-Bus riêng. Nó chạy popup thật nhưng mô phỏng lệnh điều khiển dịch vụ và GNOME.
 
 ```bash
-deb=target/package/quota-pulse_0.1.4_amd64.deb
+deb=target/package/quota-pulse_0.1.5_amd64.deb
 cargo test --locked --no-default-features
 node tests/model.mjs
 python3 tests/package_update.py "$deb"

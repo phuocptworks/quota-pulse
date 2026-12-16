@@ -295,6 +295,10 @@ pub fn read() -> Provider {
 }
 
 pub fn read_with_activity(activity: &Activity, now_dt: DateTime<Utc>) -> Provider {
+    read_sample(activity, now_dt).0
+}
+
+pub(crate) fn read_sample(activity: &Activity, now_dt: DateTime<Utc>) -> (Provider, Option<i64>) {
     let now = now_dt.timestamp();
     let mut cache = read_cache();
     let result = match decide_action(&cache, activity, now) {
@@ -336,10 +340,10 @@ pub fn read_with_activity(activity: &Activity, now_dt: DateTime<Utc>) -> Provide
     // Desktop mới, kể cả lúc API đang chờ sau 429 hoặc chưa cài CLI.
     if result.stale {
         if let Some(local) = desktop::read(now_dt.timestamp_millis()) {
-            return local;
+            return (local, None);
         }
     }
-    result
+    (result, cache.last_ok_at)
 }
 
 #[cfg(test)]

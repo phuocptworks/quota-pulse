@@ -16,26 +16,16 @@ Quota Pulse nằm cạnh Ubuntu Dock, theo dõi **Codex**, **Claude** và **Anti
 
 ## Cài đặt trên Ubuntu 24.04 amd64 (GNOME 46)
 
-[Gói 0.1.4 cập nhật ngày 14/12/2026](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.4) đã hỗ trợ **Claude Desktop** trên Linux. Nếu đã cài gói 0.1.4 trước đó, hãy cài đè để nhận tính năng này.
+[Quota Pulse 0.1.5](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.5) bổ sung báo cáo tương tác, bàn giao phiên và máy chủ MCP cục bộ.
 
-Tải [quota-pulse_0.1.4_amd64.deb](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.4/quota-pulse_0.1.4_amd64.deb) và [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.4/SHA256SUMS.txt) vào cùng một thư mục trống. Mở Terminal tại đó và chọn hướng dẫn phù hợp bên dưới. Nếu kiểm tra SHA256 thất bại, lệnh sẽ dừng trước khi cài. Hãy tải lại cả hai tệp rồi thử lại.
+Tải [quota-pulse_0.1.5_amd64.deb](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.5/quota-pulse_0.1.5_amd64.deb) và [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.5/SHA256SUMS.txt) vào cùng một thư mục trống. Mở Terminal tại đó và chọn hướng dẫn phù hợp bên dưới. Nếu kiểm tra SHA256 thất bại, lệnh sẽ dừng trước khi cài. Hãy tải lại cả hai tệp rồi thử lại.
 
-### Cài đè nếu đã dùng 0.1.4
-
-Gói mới vẫn mang số phiên bản `0.1.4`. Dùng `--reinstall` để APT cài lại từ tệp vừa tải và giữ nguyên thiết lập cá nhân.
-
-```bash
-sha256sum -c SHA256SUMS.txt && sudo apt install --reinstall ./quota-pulse_0.1.4_amd64.deb
-```
-
-**Không cần đăng xuất hay nạp lại GNOME Shell** vì mã widget giữ nguyên giữa hai lần phát hành 0.1.4. Nếu ứng dụng chưa nhận bản mới, chọn **Restart Quota Pulse** trong menu khay.
-
-### Cài lần đầu
+### Nâng cấp từ 0.1.4 hoặc cài lần đầu
 
 1. Kiểm tra gói, cài đặt rồi xem loại phiên GNOME.
 
    ```bash
-   sha256sum -c SHA256SUMS.txt && sudo apt install ./quota-pulse_0.1.4_amd64.deb
+   sha256sum -c SHA256SUMS.txt && sudo apt install ./quota-pulse_0.1.5_amd64.deb
    echo "$XDG_SESSION_TYPE"
    ```
 
@@ -75,11 +65,21 @@ systemctl --user is-active quota-pulse.service
 
 Khi hoạt động bình thường, extension có trạng thái `ACTIVE` và dịch vụ trả về `active`.
 
-Nếu popup bị đơ, chọn **Restart Quota Pulse** trong menu khay. Xem thêm [packaging/README.md](packaging/README.md) và [ghi chú phát hành 0.1.4](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.4). Dịch vụ nền (`quota-pulse.service`) tự khôi phục nếu ngừng ghi dữ liệu mới, nên không cần khởi động lại GNOME Shell chỉ để xử lý lỗi popup.
+Nếu popup bị đơ, chọn **Restart Quota Pulse** trong menu khay. Xem thêm [packaging/README.md](packaging/README.md) và [ghi chú phát hành 0.1.5](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.5). Dịch vụ nền (`quota-pulse.service`) tự khôi phục nếu ngừng ghi dữ liệu mới, nên không cần khởi động lại GNOME Shell chỉ để xử lý lỗi popup.
 
 ---
 
 ## Tính năng
+
+### Điểm mới trong 0.1.5
+
+| Vị trí | Cách dùng |
+|---|---|
+| **Tổng quan** | Đường biểu diễn xuất hiện từ 3 mẫu trong 30 phút gần nhất. Dự báo cần ít nhất 5 phút và 2 lần giảm trong cùng chu kỳ, có giờ cấp lại. Khi đổi nguồn hoặc dữ liệu bị gián đoạn lâu, app lấy mẫu lại. |
+| **Gợi ý AI** | Mở gợi ý trên Tổng quan. Cần bật ít nhất hai nguồn và tất cả nguồn đang bật đều có số liệu phiên và tuần còn hiệu lực. App loại các AI chạm ngưỡng quota thấp hoặc dự kiến hết sớm. Với mỗi AI còn lại, app lấy phần trăm nhỏ hơn giữa phiên và tuần rồi gợi ý AI có số này cao nhất. App không tự chuyển AI. |
+| **Riêng tư** | Ẩn chi tiết phiên. Trong Bàn giao, chọn **Chỉ hiện bản bàn giao** để xem tạm thời. Nội dung sẽ tự ẩn khi cửa sổ mất tiêu điểm. |
+| **Cài đặt → Chung** | Chọn mật độ Tự động, Đầy đủ, Thu gọn hoặc Tối giản. Khi thiếu chỗ, widget tự giảm chi tiết. Tối giản hiện hạn mức còn ít nhất. Chọn màn hình chính, theo cửa sổ hoặc số màn hình. Có thể bật đồng bộ nền Dock và tắt xem nhanh khi rê chuột. |
+| **Cài đặt → Cảnh báo** | Bật **Agent trả lời xong** để nhận tên AI và số phiên vừa xong lượt trên các kênh desktop và Telegram đang bật. Mặc định tắt. App kiểm tra trong 10 phiên gần nhất theo chu kỳ làm mới, bỏ qua giờ yên lặng và cần dấu hiệu kết thúc lượt trong log. |
 
 ### Cảnh báo & dự báo quota
 
@@ -97,7 +97,7 @@ Mỗi kênh chỉ báo một lần cho từng mức tăng dần trong một chu 
 
 Để nối Telegram, vào **Settings → Alerts → Manage Telegram bot**, nhập bot token và Chat ID cuộc trò chuyện riêng rồi bấm **Connect**. App kiểm tra đúng chat riêng, lưu token vào **GNOME Keyring** và bật Telegram. Nút **Check connection** kiểm tra kết nối mà không gửi tin, còn **Forget bot** xóa liên kết của Quota Pulse.
 
-Tin nhắn Telegram chỉ chứa tên dịch vụ, loại hạn mức, phần trăm và giờ dự báo/cấp lại. Prompt, lệnh, tên phiên hay đường dẫn dự án không bao giờ được gửi đi. Cấu hình thường lưu ở `~/.config/quota-pulse/alerts.json`, lịch sử lưu ở `~/.local/state/quota-pulse/alerts.json`.
+Tin báo quota qua Telegram chỉ chứa tên dịch vụ, loại hạn mức, phần trăm và giờ dự báo/cấp lại. Prompt, lệnh, tên phiên hay đường dẫn dự án không bao giờ được gửi đi. Cấu hình thường lưu ở `~/.config/quota-pulse/alerts.json`, lịch sử lưu ở `~/.local/state/quota-pulse/alerts.json`.
 
 ### Widget Ubuntu Dock
 
@@ -107,11 +107,13 @@ Widget tự căn theo cả 4 cạnh Dock. Với Dock trên/dưới, hai khung Qu
 - **Agent Activity** hiện phiên đang chạy, provider và trạng thái.
 - **Temp** theo dõi độ ấm cache, context và Burn.
 
-Có 3 theme `obsidian`, `warm`, `paper` trong **Settings**, hoặc ẩn/hiện widget từ menu khay. Chi tiết bố trí và cách tính Burn xem ở [extension/README.md](extension/README.md).
+Chọn Graphite Apricot (mặc định), Apricot Warm hoặc Graphite Blue trong **Cài đặt**. [Dock Widgets](extension/README.md)
 
-### Cửa sổ Popup (`400×680`, kéo đổi kích thước được)
+### Cửa sổ ứng dụng · Compact (490 px) / Full View (854 px)
 
-- **Overview:** Biểu đồ Token Donut (`1D` / `7D`), 3 thẻ provider kèm nhịp dùng (`+X% ahead`, `-X% behind`, `on pace`) và mục **Temp** mở rộng 3×2 (độ ấm cache & hit rate, thời gian idle, nguy cơ cold-risk 5 phút, `tokens/turn`, `tokens/hr`, % context, `pp/hr` burn).
+- **Tổng quan** hiển thị quota phiên và tuần, nhịp dùng, dự báo và biểu đồ token 1D/7D. Chuyển sang Full View để xem hai hạn mức cạnh nhau.
+- **Cài đặt → Chia sẻ** cho phép chọn một hoặc tất cả nguồn, tin nhắn hoặc JSON và dự báo nếu có. Kiểm tra bản xem trước rồi sao chép vào Chat, Work hoặc Cowork. Bản sao dùng UTC. Nếu dữ liệu cũ, chọn riêng nguồn còn mới hoặc chờ cập nhật.
+- **Bàn giao** giữ bản nháp khi đổi tab. Bật riêng tư sẽ xoá bản nháp khỏi popup. Hãy lưu trước nếu cần.
 - **Activity:** Top 10 phiên gần nhất trong 6 giờ qua từ Codex, Claude, Antigravity Desktop và Antigravity (Orca), đọc tail giới hạn 128 KiB kèm cache `(len, mtime)`, kiểm tra tiến trình qua `/proc`, gom subagent và nút ẩn/hiện preview prompt (`Show prompt preview`).
 - **Reports:** Tổng hợp token và cache từ log nội bộ theo khoảng 1 đến 366 ngày (mặc định 7 ngày gần nhất), dùng chung logic với `quota-pulse report`.
 - **Settings:** Đổi **English / Tiếng Việt** ngay lập tức, chọn theme, kiểu hiển thị, hành vi khi mất focus (`pinned` mặc định giữ Codex + Claude), ngưỡng cảnh báo & cache (`5m / 75% / 40% / 80% / 20%` mặc định + Reset), chu kỳ làm mới và khởi động cùng hệ thống (`systemd --user`).
@@ -121,6 +123,27 @@ Có 3 theme `obsidian`, `warm`, `paper` trong **Settings**, hoặc ẩn/hiện w
 Bấm Đóng (`×`) hoặc Thu nhỏ (`—`) đều thu gọn popup xuống khay Ubuntu AppIndicator (`Show / Hide Popup`, `Dock Widget: On / Off`, `Quit`). Mở **Quota Pulse** từ menu ứng dụng sẽ tự bật `quota-pulse.service`, bật `quota-pulse@local` nếu chưa bật rồi mở popup.
 
 ---
+
+## Cho agent đọc quota
+
+Agent có quyền chạy lệnh cục bộ có thể gọi `quota-pulse --agent` trước một lô việc lớn và sau mỗi mốc. Lệnh chỉ đọc dữ liệu nền, không gọi API hay xuất hội thoại. Agent không có quyền chạy lệnh dùng bản sao từ **Chia sẻ quota**.
+
+JSON phiên bản 1 trả về `quotas` cho nguồn đang bật và đủ dữ liệu, cùng `unavailable` cho nguồn thiếu hoặc cũ. Mỗi nguồn có `sampledAt` và hai kỳ trong `windows`. `percentRemaining` bằng 0 nghĩa là hết. `resetsAt` có thể là null. `estimatedDepletionAt` chỉ xuất hiện khi dự báo hết trước lần cấp lại. Thiếu dự báo không bảo đảm còn đủ quota. Kiểm tra tài khoản đích vì Chat và công cụ lập trình có thể dùng hạn mức khác nhau.
+
+### Kết nối MCP
+
+Đăng ký `/usr/bin/quota-pulse --mcp` với client hỗ trợ stdio. Gọi `get_quota` với `{}` hoặc `{"provider":"claude"}`. Agent có thể kiểm tra trước việc dài và tại từng mốc. Client quyết định khi nào gọi và có thể đưa kết quả vào ngữ cảnh mô hình. Xem [cấu hình và ý nghĩa trạng thái](src/mcp.md).
+
+## Tiếp tục trong chat khác
+
+Mở **Bàn giao** hoặc **Hoạt động → Bàn giao** và chọn nơi tiếp tục. Rà lại bản xem trước, sao chép rồi dán vào chat mới. **Tạo bàn giao** mở ghi chú trống. Chọn **Chỉ hiện bản bàn giao** nếu đang ẩn chi tiết phiên.
+
+- **Antigravity trên máy này** dùng ID nếu có duy nhất một phiên phù hợp, công cụ agy-dart đã đăng ký và mốc mới trong kho mặc định. Mốc tối đa sáu giờ tuổi và không chậm hơn hoạt động gần nhất quá năm phút. Chat mới cần kiểm tra quyền và dự án. Nếu thiếu quyền, chọn bản độc lập.
+- **Đích khác** như ChatGPT Chat, Work, Claude Cowork hoặc nguồn Orca và phiên chưa xác minh dùng bản độc lập. Khi bật xem trước prompt, Quota Pulse kiểm tra metadata phiên gần đây và đọc tối đa 2 MiB cuối log Codex, Claude hoặc Antigravity đã chọn. Bản nháp trích yêu cầu, phản hồi, tên tệp và mã thoát của một số lệnh nếu có. Ứng dụng ghi riêng cập nhật tiến độ công khai của Codex là chưa xác minh khi chưa có phản hồi cuối. Cần xác minh lại quyết định và rủi ro trước đó. Ứng dụng không gọi AI. Có thể chỉnh sửa và nhập tệp văn bản hoặc Markdown (256 KiB, tổng 8.000 ký tự ghi chú) nếu không có log.
+- **Lưu .md** ghi bản xem trước vào tệp riêng mới trong `~/.local/share/quota-pulse/handoffs/`. Xóa tệp khi dùng xong. Chọn bản độc lập trước khi lưu để chuyển máy. Chia sẻ tệp nguồn riêng nếu cần.
+- **Kiểm tra tiếp nhận** đối chiếu mã chat mới trả về khi bản nháp còn mở. Mã khớp chưa chứng minh công việc đã tiếp tục. Hãy đối chiếu phản hồi. Ứng dụng luôn giữ nguyên phiên cũ.
+
+Rà lại thông tin riêng tư và các chỉ dẫn trong trích đoạn hoặc ghi chú nhập vào. Bộ lọc có thể bỏ sót dữ liệu nhạy cảm. Lịch sử clipboard có thể giữ nội dung đã sao chép. Quota Pulse không tự gửi bản bàn giao.
 
 ## Nguồn dữ liệu, bảo mật & quyền riêng tư
 
@@ -172,6 +195,7 @@ cargo test --locked --no-default-features -j 2
 
 # Kiểm thử model GNOME extension & cú pháp JS
 node tests/model.mjs
+node tests/handoff.mjs
 node --input-type=module --check < extension/extension.js
 node --check extension/model.mjs
 node --check ui/app.js
@@ -184,6 +208,8 @@ node --check ui/report.js
 Lệnh CLI:
 
 ```bash
+quota-pulse --mcp             # MCP cục bộ qua stdio
+quota-pulse --agent           # JSON chỉ chứa quota, đọc từ bộ nhớ đệm
 quota-pulse --snapshot        # In một snapshot JSON hiện tại
 quota-pulse --watch           # Chạy vòng lặp nền
 quota-pulse report            # In báo cáo 7 ngày gần nhất

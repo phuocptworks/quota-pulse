@@ -1,7 +1,7 @@
 use crate::{Provider, Snapshot};
 use chrono::{DateTime, Utc};
 use std::collections::BTreeMap;
-fn valid(id: &str, p: &Provider) -> bool {
+pub(super) fn valid(id: &str, p: &Provider) -> bool {
     !p.stale
         && p.error.is_none()
         && !p.windows.is_empty()

@@ -11,6 +11,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
     schemaVersion: 1,
     language: 'en',
     theme: 'obsidian',
+    dockDensity: 'auto',
+    dockMonitor: 'primary',
+    hoverPreview: true,
+    syncDockTheme: false,
+    privacyMode: false,
     usageDisplay: 'left',
     resetDisplay: 'countdown',
     unfocusMode: 'pinned',
@@ -33,7 +38,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
 
 export function normalizeSettings(raw = {}) {
     const s = raw && typeof raw === 'object' ? raw : {};
-    const theme = ['obsidian', 'warm', 'paper'].includes(s.theme) ? s.theme : DEFAULT_SETTINGS.theme;
+    const theme = s.appearance==='light' ? 'paper' : ['obsidian', 'warm', 'blue', 'paper'].includes(s.theme) ? s.theme : DEFAULT_SETTINGS.theme;
     const usageDisplay = ['left', 'used'].includes(s.usageDisplay) ? s.usageDisplay : DEFAULT_SETTINGS.usageDisplay;
     const resetDisplay = ['countdown', 'clock'].includes(s.resetDisplay) ? s.resetDisplay : DEFAULT_SETTINGS.resetDisplay;
     const unfocusMode = ['pinned', 'collapse', 'last'].includes(s.unfocusMode) ? s.unfocusMode : DEFAULT_SETTINGS.unfocusMode;
@@ -78,6 +83,13 @@ export function normalizeSettings(raw = {}) {
         schemaVersion: 1,
         language: s.language === 'vi' ? 'vi' : 'en',
         theme,
+        appearance: s.appearance,
+        dockDensity: ['full', 'compact', 'minimal'].includes(s.dockDensity) ? s.dockDensity : 'auto',
+        dockMonitor: s.dockMonitor === 'focus' || (typeof s.dockMonitor === 'string' &&
+            /^[1-9]\d{0,2}$/.test(s.dockMonitor) && Number(s.dockMonitor) <= 255) ? s.dockMonitor : 'primary',
+        hoverPreview: s.hoverPreview !== false,
+        syncDockTheme: s.syncDockTheme === true,
+        privacyMode: s.privacyMode === true,
         usageDisplay,
         resetDisplay,
         unfocusMode,
@@ -383,6 +395,8 @@ export function resolveTempState(activity = {}, settings = DEFAULT_SETTINGS) {
     const m = activity?.tempMetrics ?? {};
     const cfg = normalizeSettings(settings);
     const ctxWarn = Number.isFinite(m.contextPercent) && m.contextPercent >= cfg.contextWarnPercent;
+    if (m.idleSeconds >= Math.max(3600, cfg.coldRiskMinutes * 120))
+        return {state: 'IDLE', warn: false, ctxWarn: false};
     const coldRisk = Number.isFinite(m.idleSeconds)
         ? m.idleSeconds > cfg.coldRiskMinutes * 60
         : m.coldRisk === true;
@@ -439,7 +453,7 @@ export function compactSessionActivity(sessions = [], settings = DEFAULT_SETTING
     const primary = list.find(s => s.status === 'working') ?? list.find(s => s.status === 'waiting') ?? list[0];
     let effectiveStatus = primary.status || 'idle';
     const liveColdRisk = Number.isFinite(primary.idleSeconds)
-        ? primary.idleSeconds > coldSecs
+        ? primary.idleSeconds > coldSecs && primary.idleSeconds < Math.max(3600, coldSecs * 2)
         : primary.coldRisk === true;
     if (effectiveStatus === 'idle' && liveColdRisk) effectiveStatus = 'cold_risk';
     else if (effectiveStatus === 'cold_risk' && !liveColdRisk) effectiveStatus = 'idle';
@@ -456,7 +470,7 @@ export function compactSessionActivity(sessions = [], settings = DEFAULT_SETTING
         provider: primary.provider,
         status: effectiveStatus,
         statusLabel: status,
-        top,
+        top: cfg.privacyMode ? (vi ? 'Phiên riêng tư' : 'Private session') : top,
         bot: `${name} · ${status} · ${position}/${list.length}`,
         warn: effectiveStatus === 'waiting',
         working: effectiveStatus === 'working',
@@ -510,4 +524,80 @@ export function quotaTone(id, limit, alerts, fallbackLow = 20) {
     if (limit.percentRemaining <= critical) return 'qw-pct-crit';
     if (limit.percentRemaining <= low) return 'qw-pct-warn';
     return '';
+}
+
+export function widgetMonitor(choice, primary, focused, count) {
+    const index = choice === 'focus' ? focused : Number(choice) - 1;
+    return Number.isInteger(index) && index >= 0 && index < count ? index : primary;
+}
+
+export function densityTiers(choice, height) {
+    if (height < 46 || choice === 'minimal') return ['minimal'];
+    return choice === 'compact' || (choice === 'auto' && height < 52)
+        ? ['compact', 'minimal'] : ['full', 'compact', 'minimal'];
+}
+
+export function dockPalette(color) {
+    if (!color || ![color.red, color.green, color.blue, color.alpha]
+        .every(v => Number.isFinite(v) && v >= 0 && v <= 255) || !color.alpha) return null;
+    const {red, green, blue, alpha} = color;
+    const light = red * 0.299 + green * 0.587 + blue * 0.114 >= 145;
+    // Giữ chữ đọc được khi nền Dock gần như trong suốt trên ảnh nền sáng.
+    const opacity = Math.max(0.78, alpha / 255).toFixed(3);
+    return {theme: light ? 'paper' : 'obsidian', background: `rgba(${red}, ${green}, ${blue}, ${opacity})`};
+}
+
+export function previewPosition(area, box, edge, width, height) {
+    const vertical = edge === 'left' || edge === 'right';
+    const x = vertical ? (edge === 'left' ? box.x + box.width + 8 : box.x - width - 8)
+        : box.x + (box.width - width) / 2;
+    const y = vertical ? box.y + (box.height - height) / 2
+        : edge === 'top' ? box.y + box.height + 8 : box.y - height - 8;
+    return [Math.round(Math.max(area.x, Math.min(x, area.x + area.width - width))),
+        Math.round(Math.max(area.y, Math.min(y, area.y + area.height - height)))];
+}
+
+export function quotaLabel(remaining, settings) {
+    const vi = settings.language === 'vi';
+    const used = settings.usageDisplay === 'used';
+    const word = used ? (vi ? 'đã dùng' : 'used') : (vi ? 'còn' : 'left');
+    return Number((used ? 100 - remaining : remaining).toFixed(2)) + '% ' + word;
+}
+
+export function quotaPreview(ids, quotas, settings, now = Date.now()) {
+    const vi = settings.language === 'vi';
+    const lines = [];
+    for (const id of ids) {
+        const p = quotas.get(id);
+        const windows = (p?.windows ?? []).filter(w => ['session', 'weekly'].includes(w.id)
+            && Number.isFinite(w.percentRemaining) && w.percentRemaining >= 0 && w.percentRemaining <= 100);
+        const name = providerName(id);
+        if (p?.stale || p?.error || !windows.length) {
+            lines.push(name + (vi ? ' · Thiếu dữ liệu mới' : ' · No fresh data'));
+            continue;
+        }
+        for (const w of windows) {
+            const kind = w.id === 'session' ? '5h' : vi ? 'Tuần' : 'Week';
+            let line = `${name} · ${kind} · ${quotaLabel(w.percentRemaining, settings)}`;
+            const reset = Date.parse(w.resetsAt);
+            if (reset > now) {
+                line += (vi ? ' · Cấp lại sau ' : ' · Reset in ') + formatReset(w.resetsAt, 'countdown', now);
+                const end = p.activity?.tempMetrics?.quotaTrends?.[w.id]?.depletesAt * 1000;
+                if (end > now && end < reset)
+                    line += (vi ? ' · Hết sau ~' : ' · Runs out in ~') + formatReset(new Date(end).toISOString(), 'countdown', now);
+                else if (end >= reset)
+                    line += vi ? ' · Đủ tới lúc cấp lại' : ' · On track';
+            } else {
+                line += vi ? ' · Chưa rõ giờ cấp lại' : ' · Reset unknown';
+            }
+            lines.push(line);
+        }
+    }
+    return lines;
+}
+
+export function fitMinimal(box, width) {
+    if (!box || box.width <= width) return box;
+    const x = box.side === 'left' ? box.x + box.width - width : box.x;
+    return {...box, x, width};
 }

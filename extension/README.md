@@ -4,7 +4,7 @@ Extension đọc snapshot riêng tại `$XDG_CACHE_HOME/quota-pulse/snapshot.jso
 
 `model.mjs` xử lý nhận diện, thời hạn dữ liệu, bố trí và nội dung. `extension.js` quản lý actor GNOME, focus, theo dõi snapshot và kéo widget. Mặc định Quota đứng trước Dock, Agent Activity và Temp đứng sau. Khi chọn chế độ thu gọn và không focus, widget chỉ còn vạch dày 4 px, dài tối đa 120 px dọc cạnh Dock.
 
-Lưu phía dock và provider gần nhất trong `$XDG_CONFIG_HOME/quota-pulse-dock/{side,provider}`. Focus hiệu lực ghi vào `$XDG_RUNTIME_DIR/quota-pulse-dock/current-provider`; file rỗng khi mất focus hoặc disable. Popup đọc focus qua command Tauri `focused_provider`; popup được nhận bằng app ID `local.quota.pulse` hoặc WM_CLASS `quota-pulse`, không dựa vào title. Trong phiên bình thường popup chỉ giữ focus hiệu lực ngay trước nó; sau browser thì tiếp tục thu gọn. Chỉ lần enable ngay trên popup thật mới khôi phục provider persistent. File được tạo riêng với quyền private, không chứa nội dung phiên.
+Lưu phía dock và provider gần nhất trong `$XDG_CONFIG_HOME/quota-pulse-dock/{side,provider}`. Focus hiệu lực ghi vào `$XDG_RUNTIME_DIR/quota-pulse-dock/current-provider`; file chỉ có một dòng trắng khi mất focus hoặc disable. Popup đọc focus qua command Tauri `focused_provider`; popup được nhận bằng app ID `local.quota.pulse` hoặc WM_CLASS `quota-pulse`, không dựa vào title. Trong phiên bình thường popup chỉ giữ focus hiệu lực ngay trước nó; sau browser thì tiếp tục thu gọn. Chỉ lần enable ngay trên popup thật mới khôi phục provider persistent. File được tạo riêng với quyền private, không chứa nội dung phiên.
 
 ### Agent Activity và Temp
 
@@ -16,9 +16,15 @@ BURN cộng token đầu vào (kể cả phần đã cache) và đầu ra của 
 
 ### Bố trí
 
-Quota Pulse tự nhận Ubuntu Dock ở cả bốn cạnh màn hình chính. Với Dock trên hoặc dưới, hai khung nằm bên trái và bên phải. Với Dock trái hoặc phải, hai khung nằm trên và dưới. Giữ Ctrl và kéo một khung sang đầu kia để đổi chỗ. Cài đặt `quotaSide` dùng lại hai giá trị `left` và `right`, tương ứng đầu trên và đầu dưới khi Dock đứng.
+Quota Pulse tự nhận Ubuntu Dock ở cả bốn cạnh màn hình đã chọn. `dockMonitor` mặc định là `primary`, có thể chọn `focus` theo cửa sổ hoặc số thứ tự màn hình từ 1. Khi mất màn hình đã chọn, widget về màn hình chính. Số thứ tự có thể thay đổi khi cắm lại màn hình.
 
-Trên một số máy có nhiều màn hình, Ubuntu Dock 90 có thể đặt Dock trên cố định đè lên thanh GNOME. Khi bật widget, Quota Pulse đo phần chồng lên thanh và tạm tăng lề trên của `dock._slider` đúng phần thiếu. GNOME tính lại vùng dành cho cửa sổ. Nếu Dock đã chừa đủ chỗ, Quota Pulse giữ nguyên vị trí. Khi tắt widget, đổi cạnh hoặc chuyển sang tự ẩn, phần lề bổ sung được gỡ bỏ.
+`dockDensity` mặc định là `auto`. Widget đo chiều rộng tự nhiên của nội dung để chọn `full`, `compact` hoặc `minimal`. Trong chế độ tối giản, số phần trăm lấy từ hạn mức còn ít nhất của mỗi AI. `syncDockTheme` dùng màu nền Dock với độ đục tối thiểu 78% để giữ độ tương phản. Khi không đọc được nền, widget dùng theme đã chọn trong popup.
+
+`privacyMode` thay tên phiên bằng nhãn chung. `hoverPreview` mặc định bật, hiện phần trăm còn lại, giờ cấp lại và dự báo nếu có sau khi rê chuột lên Quota 350 ms. Dự báo lấy từ `activity.tempMetrics.quotaTrends` trong snapshot.
+
+Với Dock trên hoặc dưới, hai khung nằm bên trái và bên phải. Với Dock trái hoặc phải, hai khung nằm trên và dưới. Giữ Ctrl và kéo một khung sang đầu kia để đổi chỗ. Cài đặt `quotaSide` dùng lại hai giá trị `left` và `right`, tương ứng đầu trên và đầu dưới khi Dock đứng.
+
+Trên một số máy có nhiều màn hình, Ubuntu Dock 90 có thể đặt Dock trên đè lên thanh GNOME. Khi bật widget, Quota Pulse đo phần chồng lên thanh và tạm tăng lề trên của `dock._slider` đúng phần thiếu. GNOME tính lại vùng dành cho cửa sổ. Nếu Dock đã chừa đủ chỗ, Quota Pulse giữ nguyên vị trí. Khi tắt widget, đổi màn hình hoặc đổi cạnh, phần lề bổ sung được gỡ bỏ.
 
 Với Dock dọc, chữ vẫn nằm ngang. Khung Quota ưu tiên hạn mức đầu tiên của từng provider, thêm hạn mức thứ hai khi đủ chỗ. Khung Activity ưu tiên trạng thái phiên và cache. Rê chuột vào từng khung để mở rộng về phía trong màn hình và đọc các thông tin như tên phiên, thời gian reset, CTX hoặc Burn. Đưa chuột ra ngoài để thu lại.
 
@@ -26,6 +32,6 @@ Nếu Dock dọc chiếm hết cả hai đầu, hai khung chuyển thành hàng 
 
 Vùng hiển thị ưu tiên `dock.dash._background` rồi đến `dock._box`. Trên GNOME 46, tọa độ đã biến đổi của actor đã loại CSS margin. Khi Dock tự ẩn, giữ vùng hiển thị hợp lệ gần nhất trên cùng cạnh và màn hình. Khi Dock cố định, hai khung thu đều hai phía để chừa 6 px với cửa sổ nếu có đủ chỗ cho nội dung. Khi theme đã chừa đủ khoảng trống, độ dày bám theo nền Dock trong giới hạn hiển thị.
 
-Để kiểm tra, đổi lần lượt bốn cạnh với icon 32, 40, 48, 56 và 64 px, kéo đổi đầu, rê chuột và bật tự ẩn. So sánh tâm hai khung với tâm nền Dock theo chiều ngang khi Dock đứng, chiều dọc khi Dock ngang. Bỏ qua bóng đổ. Tâm được lệch tối đa 1 px khi không bị giới hạn bởi thanh GNOME hoặc mép màn hình.
+Để kiểm tra, đổi lần lượt bốn cạnh với icon 24, 32, 40, 48, 56 và 64 px, kéo đổi đầu, rê chuột và bật tự ẩn. So sánh tâm hai khung với tâm nền Dock theo chiều ngang khi Dock đứng, chiều dọc khi Dock ngang. Bỏ qua bóng đổ. Tâm được lệch tối đa 1 px khi không bị giới hạn bởi thanh GNOME hoặc mép màn hình.
 
 Chạy `node tests/model.mjs` và `cargo test --locked --no-default-features --test temp` từ thư mục gốc dự án. Không enable extension vào desktop đang chạy; staging và bật thật thuộc bước nghiệm thu riêng.

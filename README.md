@@ -16,26 +16,16 @@ It tracks **Codex**, **Claude**, and **Antigravity** right next to your Dock so 
 
 ## Installation on Ubuntu 24.04 amd64 (GNOME 46)
 
-[The December 14, 2026 update to 0.1.4](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.4) includes **Claude Desktop** support on Linux. If you installed the earlier 0.1.4 package, reinstall it to get this feature.
+[Quota Pulse 0.1.5](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.5) adds interactive reports, session handoff and a local MCP server.
 
-Download [quota-pulse_0.1.4_amd64.deb](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.4/quota-pulse_0.1.4_amd64.deb) and [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.4/SHA256SUMS.txt) into the same empty folder. Open a terminal there and follow the instructions below for your installation. If the SHA256 check fails, the installation stops. Download both files again before retrying.
+Download [quota-pulse_0.1.5_amd64.deb](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.5/quota-pulse_0.1.5_amd64.deb) and [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.5/SHA256SUMS.txt) into the same empty folder. Open a terminal there and follow the instructions below for your installation. If the SHA256 check fails, the installation stops. Download both files again before retrying.
 
-### Reinstalling 0.1.4
-
-Both packages have the same version number. Use `--reinstall` to install the new download and keep your settings.
-
-```bash
-sha256sum -c SHA256SUMS.txt && sudo apt install --reinstall ./quota-pulse_0.1.4_amd64.deb
-```
-
-**You can stay signed in and skip the GNOME Shell reload.** The Dock widget is unchanged between the two 0.1.4 builds. If the app still uses the previous build, select **Restart Quota Pulse** in the tray menu.
-
-### First installation
+### Upgrading from 0.1.4 or installing for the first time
 
 1. Verify the package, install it, and check your GNOME session type.
 
    ```bash
-   sha256sum -c SHA256SUMS.txt && sudo apt install ./quota-pulse_0.1.4_amd64.deb
+   sha256sum -c SHA256SUMS.txt && sudo apt install ./quota-pulse_0.1.5_amd64.deb
    echo "$XDG_SESSION_TYPE"
    ```
 
@@ -75,11 +65,21 @@ systemctl --user is-active quota-pulse.service
 
 The extension should report `ACTIVE` and the service should return `active`.
 
-If the popup freezes, click **Restart Quota Pulse** in the tray menu. More details are in [packaging/README.md](packaging/README.md) and [the 0.1.4 release notes](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.4). The background service (`quota-pulse.service`) recovers on its own if it stops writing new snapshots, so avoid force-restarting GNOME Shell just to fix the popup.
+If the popup freezes, click **Restart Quota Pulse** in the tray menu. More details are in [packaging/README.md](packaging/README.md) and [the 0.1.5 release notes](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.5). The background service (`quota-pulse.service`) recovers on its own if it stops writing new snapshots, so avoid force-restarting GNOME Shell just to fix the popup.
 
 ---
 
 ## Features
+
+### New in 0.1.5
+
+| Where | How it works |
+|---|---|
+| **Overview** | A small chart appears after 3 samples within the last 30 minutes. Forecasts need a known reset time, at least 5 minutes of data and 2 decreases in the same cycle. A source change or long gap starts a new series. |
+| **Provider suggestion** | Expand the overview advice. All enabled providers must have fresh session and weekly readings and at least two must be enabled. The app compares each provider’s lower percentage and favors the highest one, excluding providers at the low quota threshold or projected to run out early. It never switches providers automatically. |
+| **Privacy** | Hide session details. In Handoff, select **Show handoff only** to review the brief temporarily. It hides again when the window loses focus. |
+| **Settings → General** | Choose Auto, Full, Compact or Minimal density. Widgets reduce detail to fit. Minimal shows the most constrained limit. Use the primary display, follow the focused window or select a display number. Optionally match the Dock background or turn off hover previews. |
+| **Settings → Alerts** | Turn on **Agent finished a turn** to receive provider names and session counts through enabled desktop and Telegram channels. This starts off. The app checks the 10 most recent sessions on refresh, skips quiet hours and requires a completion event in the log. |
 
 ### Quota Alerts & Forecasts
 
@@ -97,7 +97,7 @@ Each channel alerts once per escalating threshold in a cycle. Failed deliveries 
 
 To set up Telegram, open **Settings → Alerts → Manage Telegram bot**, paste your bot token and private Chat ID, and click **Connect**. Quota Pulse checks that it is a private chat, saves the token in **GNOME Keyring**, and turns Telegram on. **Check connection** verifies the bot without sending a message, and **Forget bot** unlinks it.
 
-Telegram messages only contain the provider name, quota window, percentage, and forecast or reset time. Prompts, commands, session titles, and project paths are never sent. Non-secret config is stored in `~/.config/quota-pulse/alerts.json`, and delivery history is stored in `~/.local/state/quota-pulse/alerts.json`.
+Telegram quota alerts only contain the provider name, quota window, percentage, and forecast or reset time. Prompts, commands, session titles, and project paths are never sent. Non-secret config is stored in `~/.config/quota-pulse/alerts.json`, and delivery history is stored in `~/.local/state/quota-pulse/alerts.json`.
 
 ### Ubuntu Dock Widget
 
@@ -107,11 +107,13 @@ The widget adapts to all four Dock edges. On top and bottom Docks, the Quota and
 - **Agent Activity** shows the active session, provider, and state.
 - **Temp** tracks cache warmth, context size, and Burn.
 
-You can switch between `obsidian`, `warm`, and `paper` themes in **Settings**, or hide the widget from the tray menu. Layout rules and Burn math are documented in [extension/README.md](extension/README.md).
+Choose Graphite Apricot (default), Apricot Warm or Graphite Blue in **Settings**. [Dock Widgets](extension/README.md)
 
-### Desktop Popup (`400×680`, resizable)
+### Desktop window · Compact (490 px) / Full View (854 px)
 
-- **Overview:** `1D` / `7D` token donut chart plus three provider cards with pacing (`+X% ahead`, `-X% behind`, `on pace`) and expandable 3×2 **Temp** sections (cache warmth and hit rate, idle time, 5-minute cold-risk, `tokens/turn`, `tokens/hr`, context %, and `pp/hr` burn).
+- **Overview** shows session and weekly quota, pacing, forecasts and a 1D/7D token chart. Switch to Full View to compare both limits side by side.
+- **Settings → Sharing** lets you select one or all sources, a message or JSON and optional forecasts. Review the preview, then copy it into Chat, Work or Cowork. Shared timestamps use UTC. If a source is stale, select a fresh source or wait for a new reading.
+- **Handoff** keeps your draft across tabs. Turning on privacy clears the draft from the popup. Save it first if needed.
 - **Activity:** Live list of the 10 most recent sessions over the past 6 hours across Codex, Claude, Antigravity Desktop, and Antigravity (Orca). Uses bounded 128 KiB tail reads with `(len, mtime)` caching, `/proc` liveness checks, subagent grouping, and a `Show prompt preview` toggle.
 - **Reports:** Token and cache usage summaries from local logs for any 1 to 366 day range (defaults to the last 7 days), shared with `quota-pulse report`.
 - **Settings:** Live **English / Vietnamese** switch, theme picker, usage/reset display modes, unfocus behavior (`pinned` defaults to Codex + Claude), split-dock and pacing toggles, editable **Alert & Cache** thresholds (`5m / 75% / 40% / 80% / 20%` defaults + Reset), refresh interval, and Launch at Login (`systemd --user`).
@@ -121,6 +123,27 @@ You can switch between `obsidian`, `warm`, and `paper` themes in **Settings**, o
 Closing (`×`) or minimizing (`—`) sends the popup to the Ubuntu AppIndicator tray (`Show / Hide Popup`, `Dock Widget: On / Off`, `Quit`). Opening **Quota Pulse** from the launcher starts `quota-pulse.service`, enables `quota-pulse@local` if needed, and brings up the popup.
 
 ---
+
+## Quota for agents
+
+Agents with local command access can run `quota-pulse --agent` before large batches and at checkpoints. It reads the background cache without calling provider APIs or exporting conversations. In chats without command access, paste the preview from **Share quota**.
+
+Version 1 JSON lists enabled sources with fresh data in `quotas` and missing or stale sources in `unavailable`. Each reading has a `sampledAt` timestamp and two entries in `windows`. Zero `percentRemaining` means exhausted. `resetsAt` can be null. Only forecasts before reset include `estimatedDepletionAt`. A missing forecast does not guarantee sufficient quota. Verify destination limits because chat and coding tools may use different accounts or limits.
+
+### Connect over MCP
+
+Register `/usr/bin/quota-pulse --mcp` with a local stdio client. Call `get_quota` with `{}` or `{"provider":"claude"}` before a long task and at checkpoints. The client decides when to call the tool and may send results to its model. See the [setup and status guide](src/mcp.md).
+
+## Continue in another chat
+
+Open **Handoff** or **Activity → Handoff** and select the destination. Review the preview, then copy it into the new chat. **New handoff** starts with a blank note. Use **Show handoff only** when session details are hidden.
+
+- **Antigravity on this computer** can resume by ID when a unique local session, the registered agy-dart tool and a recent checkpoint match in the default store. The checkpoint must be at most six hours old and lag activity by at most five minutes. The receiving chat must check access and project identity. Choose an independent brief if it lacks access.
+- **Other destinations** including ChatGPT Chat, Work and Claude Cowork receive a standalone brief. Orca sources and unverified sessions use this mode too. With prompt preview enabled, Quota Pulse reads recent local session metadata and up to 2 MiB from the selected Codex, Claude or Antigravity log. It extracts short user and agent excerpts, file names and selected command exit codes when available. A public Codex progress update is labeled as unverified until a final answer arrives. Earlier decisions and risks are hints to verify. No model runs. Missing data stays editable. Import plain text or Markdown (256 KiB, 8,000 characters of notes) for chats without accessible logs.
+- **Save .md** writes the preview to a new private file under `~/.local/share/quota-pulse/handoffs/`. Remove it when no longer needed. Select independent mode before saving for another machine. Share any necessary files separately.
+- **Check receipt** compares the returned code with the current brief while the dialog stays open. A match alone cannot prove that work resumed. Verify the reply. The old session is always kept.
+
+Review excerpts and imported text for confidential information and unsafe instructions. Masking is best effort. Clipboard history may retain the text. Quota Pulse never sends the brief automatically.
 
 ## Data Access, Security & Privacy
 
@@ -172,6 +195,7 @@ cargo test --locked --no-default-features -j 2
 
 # GNOME extension model & JS syntax checks
 node tests/model.mjs
+node tests/handoff.mjs
 node --input-type=module --check < extension/extension.js
 node --check extension/model.mjs
 node --check ui/app.js
@@ -184,6 +208,8 @@ node --check ui/report.js
 CLI commands:
 
 ```bash
+quota-pulse --mcp             # Local MCP over stdio
+quota-pulse --agent           # Read cached quota only as JSON
 quota-pulse --snapshot        # Print one live JSON snapshot
 quota-pulse --watch           # Run background publisher loop
 quota-pulse report            # Print 7-day local usage report

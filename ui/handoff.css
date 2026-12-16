@@ -1,0 +1,32 @@
+.handoff {
+  color: var(--text); background: var(--bg); border: 1px solid var(--border);
+  border-radius: 13px; padding: 0; width: min(450px, 96vw); max-width: 96vw;
+  max-height: 96vh; box-shadow: 0 16px 50px #0004;
+}
+.handoff[open] {display:flex; flex-direction:column}
+.handoff::backdrop {background:#090c10ad}
+.ho-top,.ho-foot {display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px 14px; background:var(--surface)}
+.ho-top {border-bottom:1px solid var(--border)}
+.ho-top h2 {font-size:15px; margin:0}
+.ho-close {font:20px sans-serif; color:var(--text); background:none; border:none; cursor:pointer; padding:3px 8px}
+.ho-body {padding:14px; overflow-y:auto; min-height:0; overflow-wrap:anywhere}
+.ho-origin {margin-bottom:12px; font-weight:600}
+.ho-field {display:block; font-weight:600; margin-bottom:10px}
+.ho-field input,.ho-field select,.ho-field textarea {
+  display:block; font-family:inherit; font-size:13px; font-weight:400; line-height:1.42;
+  width:100%; margin-top:5px; padding:8px; color:var(--text); background:var(--surface);
+  border:1px solid var(--border); border-radius:7px; resize:vertical
+}
+.ho-field select option {background:var(--bg)}
+.ho-mode,.handoff summary {color:color-mix(in srgb,var(--accent) 64%,var(--text))}
+.ho-hint,.ho-status {font-size:12px; color:color-mix(in srgb,var(--text) 76%,var(--bg)); margin:4px 0 10px}
+.ho-status,.ho-hint:last-child {margin:0}
+.ho-toggle:not([hidden]) {display:flex; align-items:center; gap:6px; margin-bottom:12px; cursor:pointer}
+.handoff summary {cursor:pointer; margin-bottom:10px; font-weight:600}
+.ho-foot {border-top:1px solid var(--border)}
+.ho-copy {padding:9px 13px; background:var(--btn-on-bg); color:var(--btn-on-fg); font-weight:600; border:0; border-radius:7px; cursor:pointer; white-space:nowrap}
+.ho-copy:disabled {opacity:.55; cursor:default}
+.handoff :focus-visible,.ho-trigger:focus-visible {outline:2px solid var(--accent); outline-offset:1px}
+.ho-trigger {white-space:nowrap; border-radius:5px; padding:4px 8px; border:1px solid var(--border); background:var(--surface-2); color:var(--text); cursor:pointer; font:inherit; font-weight:600}
+.ho-trigger:hover,.ho-close:hover {background:var(--surface-hover)}
+.act-main .ho-trigger {margin-top:6px}

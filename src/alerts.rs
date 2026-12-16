@@ -12,6 +12,7 @@ pub struct Preferences {
     pub telegram: bool,
     dock: bool,
     forecast: bool,
+    agent_done: bool,
     exhausted: bool,
     recovery: bool,
     low: u8,
@@ -39,6 +40,7 @@ impl Default for Preferences {
             telegram: false,
             dock: true,
             forecast: true,
+            agent_done: false,
             exhausted: true,
             recovery: true,
             low: 20,
@@ -158,17 +160,8 @@ impl Window {
         self.reset = reset.or(self.reset);
         self.samples.retain(|(t, _)| now - *t <= 1800);
         self.samples.push((now, left));
-        let (start, first) = self.samples[0];
-        let elapsed = now - start;
-        // Hai lần giảm riêng biệt để một bước nhảy đơn lẻ không làm báo động.
-        if elapsed < 300
-            || left <= 0.0
-            || self.samples.windows(2).filter(|p| p[0].1 > p[1].1).count() < 2
-        {
-            return None;
-        }
-        let eta = (left * elapsed as f64 / (first - left)).ceil() as i64;
-        (eta < reset? - now).then_some(eta)
+        let end = crate::activity::trend::estimate(&self.samples, reset)?;
+        (end < reset?).then_some(end - now)
     }
 }
 
@@ -181,6 +174,8 @@ pub struct Entry {
 }
 #[derive(Default, Serialize, Deserialize)]
 struct State {
+    #[serde(default)]
+    last_agent_check: Option<i64>,
     windows: BTreeMap<String, Window>,
     daily: BTreeMap<String, String>,
     retry_after: BTreeMap<String, (i64, u8)>,
@@ -302,7 +297,14 @@ impl State {
                     None => None,
                 };
                 let window = self.windows.entry(key.clone()).or_default();
-                let eta = window.observe(now, left, reset);
+                let observed = window.observe(now, left, reset);
+                let eta = match p.activity.temp_metrics.quota_trends.get(&w.id) {
+                    Some(trend) => trend
+                        .depletes_at
+                        .filter(|&t| t > now && reset.is_some_and(|r| t < r))
+                        .map(|t| t - now),
+                    None => observed,
+                };
                 let period = if w.id == "session" {
                     tr("Session", "Phiên")
                 } else {
@@ -349,6 +351,38 @@ impl State {
                 events.push((key, rank, line));
             }
         }
+        // Mốc của lần lấy mẫu trước, tránh phát lại các phiên cũ sau khi mở app.
+        let until = updated.timestamp_millis();
+        let last = self.last_agent_check;
+        self.last_agent_check = cfg.agent_done.then_some(until);
+        let mut finished = Vec::new();
+        if let Some(since) = last.filter(|t| {
+            cfg.agent_done
+                && (1..=crate::max_snapshot_age_secs(app.refresh_interval_sec) * 1000)
+                    .contains(&(until - t))
+        }) {
+            for (id, name) in PROVIDERS {
+                if !app.enabled_providers.iter().any(|v| v == id) {
+                    continue;
+                }
+                let count = snapshot
+                    .recent_sessions
+                    .iter()
+                    .filter(|s| {
+                        s.provider == id && s.completed_at.is_some_and(|t| t > since && t <= until)
+                    })
+                    .count();
+                if count > 0 {
+                    finished.push(if vi {
+                        format!("{name} · {count} phiên vừa trả lời xong")
+                    } else if count == 1 {
+                        format!("{name} · 1 session finished a turn")
+                    } else {
+                        format!("{name} · {count} sessions finished a turn")
+                    });
+                }
+            }
+        }
         if cfg.muted(minute) {
             return;
         }
@@ -368,7 +402,7 @@ impl State {
                         && w.sent.get(channel).copied().unwrap_or(0) < *rank
                 })
                 .collect();
-            if pending.is_empty() && !daily {
+            if pending.is_empty() && !daily && finished.is_empty() {
                 continue;
             }
             let level = pending.iter().map(|e| e.1).max().unwrap_or(0);
@@ -380,6 +414,7 @@ impl State {
                 continue;
             }
             let mut lines: Vec<_> = pending.iter().map(|e| e.2.clone()).collect();
+            lines.extend(finished.iter().cloned());
             if daily {
                 lines.push(format!(
                     "{}\n{}",

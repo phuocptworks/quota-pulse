@@ -1,5 +1,9 @@
 pub mod activity;
+pub mod agent;
 pub mod alerts;
+pub mod brief;
+pub mod handoff;
+pub mod history;
 pub mod providers;
 pub mod reports;
 use serde::{Deserialize, Serialize};
@@ -62,22 +66,21 @@ pub fn collect() -> Snapshot {
     let claude_activity = activity::read("claude");
     let mut providers: BTreeMap<String, Provider> = BTreeMap::new();
     providers.insert("codex".into(), providers::codex::read());
-    providers.insert(
-        "claude".into(),
-        providers::claude::read_with_activity(&claude_activity, now),
-    );
+    let (claude, api_time) = providers::claude::read_sample(&claude_activity, now);
+    providers.insert("claude".into(), claude);
     providers.insert("antigravity".into(), providers::antigravity::read());
+    let previous = read_snapshot();
     for (id, provider) in &mut providers {
         provider.activity = if id == "claude" {
             claude_activity.clone()
         } else {
             activity::read(id)
         };
-    }
-    if let Some(previous) = read_snapshot() {
-        for (id, provider) in &mut providers {
+        let sampled_at = if id == "claude" { api_time } else { None };
+        activity::trend::record(id, provider, previous.as_ref(), now.timestamp(), sampled_at);
+        if let Some(previous) = &previous {
             provider.activity.temp_metrics.quota_burn_per_hour =
-                activity::quota_rates(id, provider, &previous, now);
+                activity::quota_rates(id, provider, previous, now);
             if !provider
                 .activity
                 .temp_metrics
@@ -104,6 +107,12 @@ pub struct AppSettings {
     pub schema_version: u32,
     pub language: String,
     pub theme: String,
+    pub appearance: String,
+    pub dock_density: String,
+    pub dock_monitor: String,
+    pub sync_dock_theme: bool,
+    pub hover_preview: bool,
+    pub privacy_mode: bool,
     pub usage_display: String,
     pub reset_display: String,
     pub unfocus_mode: String,
@@ -129,6 +138,12 @@ impl Default for AppSettings {
             schema_version: 1,
             language: "en".into(),
             theme: "obsidian".into(),
+            appearance: "dark".into(),
+            dock_density: "auto".into(),
+            dock_monitor: "primary".into(),
+            sync_dock_theme: false,
+            hover_preview: true,
+            privacy_mode: false,
             usage_display: "left".into(),
             reset_display: "countdown".into(),
             unfocus_mode: "pinned".into(),
@@ -156,8 +171,29 @@ impl AppSettings {
         if !matches!(self.language.as_str(), "en" | "vi") {
             self.language = "en".into();
         }
-        if !matches!(self.theme.as_str(), "obsidian" | "warm" | "paper") {
+        if self.theme == "paper" {
             self.theme = "obsidian".into();
+            self.appearance = "light".into();
+        }
+        if !matches!(self.appearance.as_str(), "light" | "dark" | "system") {
+            self.appearance = "dark".into();
+        }
+        if !matches!(self.theme.as_str(), "obsidian" | "warm" | "blue") {
+            self.theme = "obsidian".into();
+        }
+        if !matches!(
+            self.dock_density.as_str(),
+            "auto" | "full" | "compact" | "minimal"
+        ) {
+            self.dock_density = "auto".into();
+        }
+        if !matches!(self.dock_monitor.as_str(), "primary" | "focus")
+            && !self
+                .dock_monitor
+                .parse::<u8>()
+                .is_ok_and(|v| v > 0 && v.to_string() == self.dock_monitor)
+        {
+            self.dock_monitor = "primary".into();
         }
         if !matches!(self.usage_display.as_str(), "left" | "used") {
             self.usage_display = "left".into();

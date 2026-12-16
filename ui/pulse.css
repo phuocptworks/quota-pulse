@@ -1,0 +1,101 @@
+:root[data-theme="obsidian"] {
+  --bg:#141e22; --text:#f6fafb; --accent:#7be7cb; --btn-on-bg:var(--accent); --btn-on-fg:#102322;
+}
+:root[data-theme="paper"] { --accent:#006b55; --btn-on-bg:var(--accent); --warning:#934600; --blue:#265cb1 }
+:root { --secondary:color-mix(in srgb,var(--text) 73%,var(--bg)); --tertiary:var(--secondary);
+  --warning:#ffbd80; --blue:#abc9ff; --gutter:20px }
+body,.brand,.wfoot { font:14px/1.4 system-ui,sans-serif; font-variant-numeric:tabular-nums }
+.whead,.wfoot { background:var(--bg); padding:11px var(--gutter) }
+.wfoot { padding-block:5px; font-size:12px }
+.brand,.top-tab,.whead-right button,.check-line { display:flex; align-items:center; gap:7px }
+.brand { font-size:16px; font-weight:650; letter-spacing:-.3px; color:var(--text); white-space:nowrap }
+.brand svg { width:28px; color:var(--accent) }
+.whead-right { gap:2px }
+.whead-right button { background:none; color:var(--secondary); border:none; width:29px; height:31px;
+  justify-content:center; border-radius:6px; padding:0; cursor:pointer }
+.whead-right button:hover,.whead-right button[aria-pressed=true] { background:var(--surface-hover); color:var(--accent) }
+.top-tabs { padding:0 var(--gutter); justify-content:space-between; gap:5px }
+.top-tab { font:600 13px/1.4 system-ui; padding:12px 0 }
+.top-tab svg,.whead-right svg { width:17px; height:17px }
+.top-tab.active { color:var(--accent) }
+.wbody { min-height:0; padding:14px var(--gutter) }
+.view { min-height:100% }
+.view > * { flex-shrink:0; min-width:0 }
+.view h1 { margin:0; font-size:19px; letter-spacing:-.4px }
+.pulse-title,.spread,.pulse-actions { display:flex; justify-content:space-between; align-items:center; gap:8px }
+.pulse-title time,#more-info,#guide,#view-share p,#session-quota,.source small,#char-count {
+  color:var(--secondary); font-size:13px; margin:0 }
+#advice { color:var(--accent); background:color-mix(in srgb,currentColor 9%,var(--bg)); border:0; border-radius:12px;
+  padding:10px 13px; cursor:pointer; font:13px/1.4 system-ui; text-align:left }
+#advice.risk { color:var(--warning); background:color-mix(in srgb,var(--warning) 11%,var(--bg)) }
+#advice > :last-child { color:var(--text); display:block; margin-top:5px }
+.track,.track span { display:block; height:5px; border-radius:5px }
+.track { background:var(--track); margin:6px 0 3px }
+.track span { background:var(--meter,var(--accent)) }
+.source { border-bottom:1px solid var(--border); padding:8px 0 }
+.source:first-child { padding-top:0 }
+.source summary { cursor:pointer; list-style:none }
+.source summary::-webkit-details-marker { display:none }
+.source summary:hover strong { color:var(--accent) }
+.source.codex { --meter:var(--blue) }
+.source.antigravity { --meter:var(--accent) }
+.risk { --meter:var(--warning) }
+.source strong { font-weight:600 }
+.pair,.scope { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px }
+.pair { margin-top:4px; color:var(--secondary); font-size:13px }
+.pair b { color:var(--text); font-size:14px }
+.pulse-actions { margin-top:auto }
+.pulse-actions button { flex:1; padding:10px 4px; color:var(--text); border:1px solid var(--border);
+  border-radius:9px; background:var(--surface); font:600 14px/1.4 system-ui; cursor:pointer }
+.pulse-actions .primary { flex:1.2; color:var(--btn-on-fg); background:var(--btn-on-bg) }
+.pulse-actions button:hover,#advice:hover,.ho-copy:hover { filter:brightness(1.12) }
+.pulse-actions button:disabled { opacity:.55; cursor:default }
+#view-share label,#source-field { font-weight:600; font-size:13px }
+#view-share select,#sessions,#payload { display:block; font:14px/1.4 system-ui; width:100%; margin-top:4px;
+  border:1px solid var(--border); border-radius:8px; padding:7px; color:var(--text); background:var(--surface) }
+#payload { resize:vertical; min-height:130px; height:100%; white-space:pre-wrap; overflow-wrap:anywhere }
+.copy-box { flex:1; display:grid; grid-template-columns:1fr auto; grid-template-rows:auto 1fr; padding-bottom:5px }
+.copy-box textarea { grid-column:span 2 }
+#copy-state { color:var(--accent); font-size:13px }
+#copy-state:empty,#session-quota:empty { display:none }
+#handoff-host .handoff { position:static; margin:0; width:100%; max-height:none; border:0; box-shadow:none; overflow:visible }
+#handoff-host .ho-body { padding:0; overflow:visible }
+.ho-foot { background:var(--bg); padding:9px 0; position:sticky; bottom:-14px }
+input { accent-color:var(--accent) }
+body :focus-visible,#view-settings :focus-visible { outline:3px solid var(--accent); outline-offset:1px }
+@media(max-width:390px) {
+  :root { --gutter:12px }
+  .top-tab,.brand { gap:4px }
+  .whead-right { gap:0 }
+  .whead-right button { width:27px }
+  .pair { gap:8px }
+}
+@media(max-width:345px) {
+  .top-tab svg,.brand svg { display:none }
+  .whead { flex-wrap:wrap }
+  .spread { flex-wrap:wrap; gap:1px }
+}
+@media(prefers-reduced-motion:reduce) { * { transition:none!important; animation:none!important } }
+
+#privacy { width:auto; gap:4px; padding:0 6px; font:600 12px system-ui; white-space:nowrap }
+#privacy.private { color:var(--accent); background:var(--surface-hover) }
+#privacy-banner:not([hidden]) { display:flex; flex-shrink:0; gap:8px; align-items:center; justify-content:space-between;
+  padding:6px var(--gutter); background:color-mix(in srgb,var(--accent) 10%,var(--bg)); font-size:13px }
+#privacy-off { font:600 13px system-ui; cursor:pointer; color:var(--accent); border:none; background:none; white-space:nowrap; padding:5px }
+#privacy-panel { width:min(360px,92vw); border:1px solid var(--border); border-radius:14px;
+  color:var(--text); background:var(--bg); padding:20px; box-shadow:0 15px 50px #0005 }
+#privacy-panel::backdrop { background:#061115ad }
+#privacy-panel h2 { margin:0; font-size:18px }
+#privacy-panel .pulse-actions { margin-top:18px }
+#privacy-scope { color:var(--secondary) }
+#privacy-draft,#privacy-error { color:var(--warning) }
+@media(max-width:410px) {
+  .whead { padding-inline:12px }
+  .whead-right { gap:0 }
+  .whead-right button { width:27px }
+  .brand { font-size:15px }
+}
+@media(max-width:375px) {
+  .brand svg { display:none }
+  .whead-right button { width:25px }
+}

@@ -34,7 +34,7 @@ function alertButton(title, click, cls = 's-opt') {
 function renderAlertNav() {
   const nav = document.querySelector('#settings-nav');
   const tr = alertText;
-  const labels = {general: tr('General', 'Chung'), alerts: tr('Alerts', 'Cảnh báo'), history: tr('History', 'Lịch sử')};
+  const labels = {general: tr('General', 'Chung'), sharing:tr('Sharing','Chia sẻ'), alerts: tr('Alerts', 'Cảnh báo'), history: tr('History', 'Lịch sử')};
   nav.replaceChildren();
   for (const [id, title] of Object.entries(labels)) {
     const selected = id === alertPane;
@@ -49,7 +49,7 @@ function renderAlertNav() {
   }
   const serial = ++alertRequest;
   alertResult();
-  if (alertPane === 'general') return;
+  if (alertPane === 'general' || alertPane === 'sharing') return;
   const panel = document.getElementById(alertPane + '-pane');
   panel.replaceChildren(el('p', '', tr('Loading…', 'Đang tải…')));
   const load = alertPane === 'alerts' ? renderAlerts : renderAlertHistory;
@@ -65,7 +65,7 @@ async function renderAlertHistory(panel, serial) {
   if (serial !== alertRequest) return;
   panel.replaceChildren();
   const tr = alertText;
-  if (!items.length) panel.append(el('p', '', tr('No notifications yet. Send a test from Alerts.', 'Chưa có thông báo. Anh có thể gửi thử từ mục Cảnh báo.')));
+  if (!items.length) panel.append(el('p', '', tr('No notifications yet. Send a test from Alerts.', 'Chưa có thông báo. Gửi thử từ mục Cảnh báo.')));
   for (const entry of items) {
     const item = el('article', 'alert-entry');
     const title = el('div', 'alert-inline');
@@ -83,7 +83,7 @@ async function renderAlerts(panel, serial) {
   const prefs = await alertInvoke('alert_preferences');
   if (serial !== alertRequest) return;
   panel.replaceChildren();
-  const heading = text => panel.append(el('h3', '', text));
+  let group = preferenceGroup(panel, 'channels', tr('Notification channels','Kênh thông báo'));
   const inline = (...nodes) => {
     const box = el('div', 'alert-inline');
     box.append(...nodes);
@@ -95,7 +95,7 @@ async function renderAlerts(panel, serial) {
     info.append(el('strong', '', label));
     if (note) info.append(el('small', '', note));
     box.append(info, control);
-    panel.append(box);
+    group.append(box);
     return box;
   }
   async function save(patch) {
@@ -169,16 +169,21 @@ async function renderAlerts(panel, serial) {
     } finally {panel.inert = false;}
   }
   const test = ch => alertButton(tr('Test', 'Gửi thử'), () => action(ch));
-  row(tr('Desktop', 'Trên máy'), inline(test('desktop'), toggle('Desktop','desktop')));
+  row(tr('Desktop', 'Trên máy'), inline(test('desktop'), toggle(tr('Desktop','Trên máy'),'desktop')));
   const tele = toggle('Telegram','telegram');
   const testTele = test('telegram');
   const teleRow = row('Telegram', inline(testTele, tele), tr('Checking Keyring…','Đang kiểm tra Keyring…'));
   testTele.disabled = tele.disabled = true;
   const bot = el('details', 'bot-options');
   bot.append(el('summary', '', tr('Manage Telegram bot', 'Quản lý bot Telegram')));
-  panel.append(bot);
-  row(tr('Dock warning colors','Màu cảnh báo trên Dock'),toggle('Dock','dock'));
-  heading(tr('Remaining quota', 'Quota còn lại'));
+  bot.classList.add('dependent');
+  group.append(bot);
+  const warning = row(tr('Dock warning colors','Màu cảnh báo trên Dock'),toggle(tr('Dock warning colors','Màu cảnh báo trên Dock'),'dock'));
+  warning.id = 'dock-warning';
+  if (!widgetsAvailable()) warning.style.display = 'none';
+  row(tr('Agent finished a turn', 'Agent trả lời xong'), toggle(tr('Finished turn', 'Kết thúc lượt'), 'agentDone'),
+    tr('Session counts only. Skipped during quiet hours.', 'Chỉ gửi số phiên. Bỏ qua trong giờ yên lặng.'));
+  group = preferenceGroup(panel, 'remaining', tr('Remaining quota', 'Quota còn lại'));
   number(tr('Low', 'Cảnh báo'), 'low', 2, 90);
   number(tr('Critical', 'Nguy cấp'), 'critical', 1, 89);
   for (const [key,label,note] of [
@@ -186,7 +191,7 @@ async function renderAlerts(panel, serial) {
     ['exhausted',tr('Quota exhausted','Đã hết quota')],
     ['recovery',tr('Quota restored','Quota được cấp lại'),tr('After a previous warning.','Sau khi đã có cảnh báo.')],
   ]) row(label,toggle(label,key),note);
-  heading(tr('Watch by provider','Theo dõi theo dịch vụ'));
+  group = preferenceGroup(panel, 'watch', tr('Watch by provider','Theo dõi theo nguồn'));
   for (const id of ORDER) {
     const seg = el('div', 's-seg');
     for (const [period,label] of [['session',tr('Session','Phiên')],['weekly',tr('Weekly','Tuần')]]) {
@@ -206,11 +211,14 @@ async function renderAlerts(panel, serial) {
     }
     row(NAMES[id],seg,settings.enabledProviders.includes(id) ? '' : tr('Disabled in General','Đã tắt trong mục Chung'));
   }
-  heading(tr('Delivery', 'Lịch gửi'));
+  group = preferenceGroup(panel, 'delivery', tr('Delivery', 'Lịch gửi'));
   const langs = el('div','s-seg');
   for (const [value,label] of [['auto',tr('App','Theo app')],['en','EN'],['vi','VI']]) {
     const btn = alertButton(label, async()=>{
-      if (await save({language:value})) [...langs.children].forEach(b=>b.classList.toggle('on',b===btn));
+      if (await save({language:value})) [...langs.children].forEach(b=>{
+        b.classList.toggle('on',b===btn);
+        b.setAttribute('aria-pressed',String(b===btn));
+      });
     },prefs.language===value ? 's-opt on':'s-opt');
     langs.append(btn);
   }
@@ -219,14 +227,26 @@ async function renderAlerts(panel, serial) {
   const quiet = tr('Quiet hours','Giờ yên lặng');
   row(quiet,toggle(quiet,'quiet'),tr('Applies to both channels in local time.','Áp dụng cho cả hai kênh theo giờ máy.'));
   const hours = row(tr('From – until','Từ – đến'),inline(time('quietStart',tr('From','Từ')),el('span','','–'),time('quietEnd',tr('Until','Đến'))));
+  hours.classList.add('dependent');
   hours.dataset.requires = 'quiet';
   hours.hidden = !prefs.quiet;
   const daily = tr('Daily summary','Tổng hợp hằng ngày');
   row(daily,toggle(daily,'daily'));
   const when = row(tr('Send at','Giờ gửi'),time('dailyAt',daily));
+  when.classList.add('dependent');
   when.dataset.requires = 'daily';
   when.hidden = !prefs.daily;
-  const status = await alertInvoke('alert_action', {action:'status'});
+  let status;
+  try {
+    status = await alertInvoke('alert_action', {action:'status'});
+  } catch {
+    if (serial !== alertRequest) return;
+    teleRow.querySelector('small').textContent = alertError('keyring');
+    tele.disabled = !prefs.telegram;
+    bot.append(alertButton(tr('Retry', 'Thử lại'), renderAlertNav));
+    bot.open = true;
+    return;
+  }
   if (serial !== alertRequest) return;
   const note = teleRow.querySelector('small');
   note.textContent = status.stored ? tr('Saved in GNOME Keyring','Đã lưu trong GNOME Keyring') : tr('Connect a bot or unlock Keyring','Kết nối bot hoặc mở khóa Keyring');
@@ -248,8 +268,8 @@ async function renderAlerts(panel, serial) {
     input.setAttribute('aria-label',placeholder);
     return input;
   };
-  const token = field('Bot token');
-  const chat = field('Chat ID');
+  const token = field(tr('Bot token','Token của bot'));
+  const chat = field(tr('Chat ID','ID cuộc trò chuyện'));
   const connect = alertButton(tr('Connect','Kết nối'),()=>{
     const data = {token:token.value, chat:chat.value};
     token.value = chat.value = '';

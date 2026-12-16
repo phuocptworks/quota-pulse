@@ -13,6 +13,8 @@ use std::{
 static LOCK: Mutex<()> = Mutex::new(());
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Event {
+    #[serde(default)]
+    model: String,
     provider: String,
     id: String,
     at: String,
@@ -20,6 +22,8 @@ struct Event {
 }
 #[derive(Default, Serialize, Deserialize)]
 struct Indexed {
+    #[serde(default)]
+    model: String,
     offset: u64,
     inode: u64,
     modified: u128,
@@ -36,7 +40,20 @@ struct Index {
     files: BTreeMap<String, Indexed>,
 }
 fn parse(v: Value, s: &mut Indexed, p: &str) {
+    if p == "codex" && v["type"] == "turn_context" {
+        s.model = v["payload"]["model"]
+            .as_str()
+            .filter(|m| {
+                m.len() <= 96
+                    && m.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._:/-".contains(&b))
+            })
+            .unwrap_or_default()
+            .into();
+        return;
+    }
     if p == "codex" && v["type"] == "session_meta" {
+        s.model.clear();
         if let Some(id) = v["payload"]["id"].as_str() {
             s.session = id.into();
         }
@@ -69,6 +86,17 @@ fn parse(v: Value, s: &mut Indexed, p: &str) {
             tokens[i] = n;
         }
         s.events.push(Event {
+            model: v
+                .pointer("/message/model")
+                .or_else(|| v.get("model"))
+                .and_then(Value::as_str)
+                .filter(|s| {
+                    s.len() <= 96
+                        && s.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"._:/-".contains(&b))
+                })
+                .unwrap_or_default()
+                .into(),
             provider: p.into(),
             id: format!("{}:{step}", s.session),
             at: at.into(),
@@ -139,6 +167,20 @@ fn parse(v: Value, s: &mut Indexed, p: &str) {
         return;
     }
     s.events.push(Event {
+        model: if p == "codex" {
+            s.model.clone()
+        } else {
+            v.pointer("/message/model")
+                .or_else(|| v.get("model"))
+                .and_then(Value::as_str)
+                .filter(|s| {
+                    s.len() <= 96
+                        && s.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"._:/-".contains(&b))
+                })
+                .unwrap_or_default()
+                .into()
+        },
         provider: p.into(),
         id: id.into(),
         at: at.into(),
@@ -239,6 +281,9 @@ fn metrics(p: &str, t: [u64; 4]) -> Value {
     json!({"input":t[0],"output":t[1],"cacheRead":t[2],"cacheCreation":t[3],"total":total})
 }
 pub fn run(args: &[String]) -> Result<String, String> {
+    aggregate(args, false)
+}
+pub fn aggregate(args: &[String], chart: bool) -> Result<String, String> {
     let _guard = LOCK.lock().map_err(|_| "Không khóa được báo cáo")?;
     let today = Local::now().date_naive();
     let mut from = today - Duration::days(6);
@@ -281,9 +326,9 @@ pub fn run(args: &[String]) -> Result<String, String> {
         .ok()
         .and_then(|f| serde_json::from_reader(f).ok())
         .unwrap_or_default();
-    if index.version != 3 {
+    if index.version != 4 {
         index = Index::default();
-        index.version = 3;
+        index.version = 4;
     }
     let mut files = BTreeMap::new();
     let mut errors = 0u64;
@@ -356,6 +401,9 @@ pub fn run(args: &[String]) -> Result<String, String> {
         if e.provider != "codex" {
             let key = format!("{}:{}", e.provider, e.id);
             if let Some(old) = merged.get_mut(&key) {
+                if old.model.is_empty() && !e.model.is_empty() {
+                    old.model = e.model;
+                }
                 for i in 0..4 {
                     old.tokens[i] = old.tokens[i].max(e.tokens[i]);
                 }
@@ -384,6 +432,8 @@ pub fn run(args: &[String]) -> Result<String, String> {
     accepted.extend(merged.into_values());
     let mut providers = Vec::new();
     for p in ["claude", "codex", "antigravity"] {
+        let mut buckets = BTreeMap::<i64, [u64; 4]>::new();
+        let mut models = BTreeMap::<String, [u64; 4]>::new();
         let mut days = BTreeMap::<NaiveDate, ([u64; 4], u64)>::new();
         for e in accepted.iter().filter(|e| e.provider == p) {
             let d = DateTime::parse_from_rfc3339(&e.at)
@@ -392,6 +442,22 @@ pub fn run(args: &[String]) -> Result<String, String> {
                 .date_naive();
             if d < from || d > to {
                 continue;
+            }
+            if chart {
+                let at = DateTime::parse_from_rfc3339(&e.at).unwrap().timestamp();
+                let step = if (to - from).num_days() > 8 {
+                    3600
+                } else {
+                    300
+                };
+                for group in [
+                    buckets.entry(at.div_euclid(step) * step).or_default(),
+                    models.entry(e.model.clone()).or_default(),
+                ] {
+                    for (a, b) in group.iter_mut().zip(e.tokens) {
+                        *a = a.saturating_add(b);
+                    }
+                }
             }
             let day = days.entry(d).or_default();
             day.1 += 1;
@@ -414,6 +480,72 @@ pub fn run(args: &[String]) -> Result<String, String> {
             daily.push(json!({"date":d.to_string(),"tokens":entry.map(|(t,_)|metrics(p,*t)),"events":entry.map_or(0,|(_,c)|*c)}));
         }
         providers.push(json!({"provider":p,"source":match p{"codex"=>"rollout JSONL","claude"=>"assistant JSONL",_=>"planner transcript JSONL; input + cache read + output"},"sourceFiles":source_files.get(p).copied().unwrap_or(0),"status":if count>0{"partial"}else{"missing"},"partialAttribution":true,"events":count,"tokens":if count>0{Some(metrics(p,total))}else{None},"cost":null,"daily":daily}));
+        if chart {
+            let row = providers.last_mut().unwrap();
+            row["series"] = Value::Array(
+                buckets
+                    .into_iter()
+                    .map(|(at, t)| {
+                        let m = metrics(p, t);
+                        json!([at, m["total"], m["cacheRead"], m["output"]])
+                    })
+                    .collect(),
+            );
+            row["models"] = Value::Array(
+                models
+                    .into_iter()
+                    // Bỏ sự kiện tổng hợp không tiêu hao token khỏi bảng model.
+                    .filter(|(_, t)| t.iter().any(|value| *value > 0))
+                    .map(|(name, t)| json!([name, metrics(p, t)["total"]]))
+                    .collect(),
+            );
+        }
     }
     serde_json::to_string_pretty(&json!({"schemaVersion":1,"from":from.to_string(),"to":to.to_string(),"offsetMinutes":offset,"providers":providers,"diagnostics":{"readErrors":errors,"pendingLines":pending,"counterResets":resets,"duplicates":duplicates,"cacheWritten":cached},"notice":"Chỉ gồm usage quan sát được; ngày thiếu log là chưa biết. Mốc tích lũy đầu quy vào giờ quan sát. Chi phí chưa có đơn giá xác minh."})).map_err(|_|"Không tạo được báo cáo".into())
+}
+
+#[cfg(test)]
+mod model_tests {
+    use super::*;
+    const AT: &str = "2026-12-16T01:00:00Z";
+    #[test]
+    fn codex_turn_survives_index_reload() {
+        let mut s = Indexed::default();
+        parse(
+            json!({"type":"session_meta","payload":{"id":"sample"}}),
+            &mut s,
+            "codex",
+        );
+        let event = json!({"timestamp":AT,"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":8,"output_tokens":1}}}});
+        for model in ["example-1", "example-2"] {
+            parse(
+                json!({"type":"turn_context","payload":{"model":model}}),
+                &mut s,
+                "codex",
+            );
+            s = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+            parse(event.clone(), &mut s, "codex");
+            assert_eq!(s.events.last().unwrap().model, model);
+        }
+    }
+    #[test]
+    fn claude_message_model() {
+        let mut s = Indexed::default();
+        parse(
+            json!({"type":"assistant","timestamp":AT,"message":{"model":"example-a","id":"a","usage":{"input_tokens":6}}}),
+            &mut s,
+            "claude",
+        );
+        assert_eq!(s.events[0].model, "example-a");
+    }
+    #[test]
+    fn antigravity_step_model() {
+        let mut s = Indexed::default();
+        parse(
+            json!({"type":"PLANNER_RESPONSE","created_at":AT,"model":"example-b","step_index":1,"input_tokens":6,"output_tokens":1,"cache_read_tokens":0}),
+            &mut s,
+            "antigravity",
+        );
+        assert_eq!(s.events[0].model, "example-b");
+    }
 }

@@ -235,3 +235,111 @@ fn desktop_thresholds_once_without_forecast_or_reset() {
     }
     assert_eq!(sent, ["desktop", "telegram"]);
 }
+
+#[test]
+fn trends_follow_actual_samples_and_do_not_cross_resets_or_sources() {
+    fn point(t: i64, left: f64, previous: Option<&Snapshot>, sampled: i64) -> Snapshot {
+        let mut s = sample(t, left);
+        let p = s.provider_quotas.get_mut("codex").unwrap();
+        crate::activity::trend::record(
+            "codex",
+            p,
+            previous,
+            start().timestamp() + t,
+            Some(start().timestamp() + sampled),
+        );
+        s
+    }
+    fn trend(s: &Snapshot) -> serde_json::Value {
+        serde_json::to_value(&s.provider_quotas["codex"].activity.temp_metrics).unwrap()
+            ["quotaTrends"]["session"]
+            .clone()
+    }
+    let a = point(0, 100., None, 0);
+    let b = point(150, 90., Some(&a), 150);
+    let cached = point(240, 90., Some(&b), 150);
+    assert_eq!(trend(&cached)["samples"].as_array().unwrap().len(), 2);
+    assert!(trend(&cached)["depletesAt"].is_null());
+    let mut c = point(300, 80., Some(&cached), 300);
+    assert_eq!(trend(&c)["depletesAt"], start().timestamp() + 1500);
+    for next in [
+        point(360, 85., Some(&c), 360),
+        point(850, 70., Some(&c), 850),
+        point(3600, 70., Some(&c), 3600),
+    ] {
+        assert_eq!(trend(&next)["samples"].as_array().unwrap().len(), 1);
+        assert!(trend(&next)["depletesAt"].is_null());
+    }
+    c.provider_quotas.get_mut("codex").unwrap().quota_source = Some("other".into());
+    assert!(trend(&point(360, 70., Some(&c), 360))["depletesAt"].is_null());
+    let slow = point(150, 99., Some(&a), 150);
+    let slow = point(300, 98., Some(&slow), 300);
+    assert!(trend(&slow)["depletesAt"].as_i64().unwrap() > start().timestamp() + 3600);
+    let mut state = State::default();
+    state.tick(
+        &slow,
+        &AppSettings::default(),
+        &Preferences::default(),
+        start() + Duration::seconds(300),
+        |_, _| panic!("Không báo sớm khi đủ tới lúc cấp lại"),
+    );
+    assert!(state.history.is_empty());
+}
+
+#[test]
+fn completion_only_counts_new_turns_and_never_sends_session_text() {
+    let mut state = State::default();
+    let mut cfg = Preferences {
+        agent_done: true,
+        telegram: true,
+        ..Default::default()
+    };
+    let run = |s: &mut State, cfg: &Preferences, t: i64, done: i64| {
+        let mut snap = sample(t, 80.);
+        snap.recent_sessions.push(crate::activity::RecentSession {
+            provider: "codex".into(),
+            title: "private project".into(),
+            prompt_preview: Some("private prompt".into()),
+            completed_at: Some((start() + Duration::seconds(done)).timestamp_millis()),
+            ..Default::default()
+        });
+        s.tick(
+            &snap,
+            &AppSettings::default(),
+            cfg,
+            start() + Duration::seconds(t),
+            |_, _| Ok(()),
+        );
+    };
+    run(&mut state, &cfg, 0, -20);
+    assert!(state.history.is_empty());
+    run(&mut state, &cfg, 60, 40);
+    state = serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
+    run(&mut state, &cfg, 120, 40);
+    assert_eq!(state.history.len(), 2);
+    assert!(state
+        .history
+        .iter()
+        .all(|e| e.text.contains("Codex") && !e.text.contains("private")));
+    cfg.quiet = true;
+    cfg.quiet_start = 720;
+    cfg.quiet_end = 724;
+    run(&mut state, &cfg, 180, 160);
+    run(&mut state, &cfg, 240, 160);
+    run(&mut state, &cfg, 900, 870);
+    assert_eq!(state.history.len(), 2);
+    cfg.agent_done = false;
+    run(&mut state, &cfg, 960, 940);
+    assert_eq!(state.history.len(), 2);
+}
+
+#[test]
+fn legacy_settings_and_invalid_monitor_fall_back_safely() {
+    let old: AppSettings = serde_json::from_str(r#"{"language":"vi"}"#).unwrap();
+    assert_eq!(old.dock_monitor, "primary");
+    assert!(old.hover_preview && !old.sync_dock_theme && !old.privacy_mode);
+    let settings: AppSettings =
+        serde_json::from_str(r#"{"dockMonitor":"-1","dockDensity":"huge"}"#).unwrap();
+    assert_eq!(settings.sanitized(), AppSettings::default());
+    assert!(!Preferences::default().agent_done);
+}

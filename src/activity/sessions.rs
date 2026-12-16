@@ -25,6 +25,8 @@ pub struct RecentSession {
     pub provider: String,
     pub title: String,
     pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub completed_at: Option<i64>,
     pub status: String,
     pub step: String,
     pub idle_seconds: u64,
@@ -48,6 +50,7 @@ struct ParsedSession {
     project: Option<String>,
     model: Option<String>,
     prompt: Option<String>,
+    completed_at: Option<i64>,
     last_event_at: Option<DateTime<Utc>>,
     usage: Vec<super::Event>,
     host: Option<String>,
@@ -254,6 +257,24 @@ fn read_head_and_tail(path: &Path) -> Option<(Vec<u8>, Vec<u8>)> {
     Some((head, tail))
 }
 
+fn turn_finished(provider: &str, v: &serde_json::Value) -> bool {
+    match provider {
+        "codex" => v["type"] == "event_msg" && v["payload"]["type"] == "task_complete",
+        "claude" => {
+            v["type"] == "assistant"
+                && v["message"]["stop_reason"] == "end_turn"
+                && v["isApiErrorMessage"] != true
+        }
+        "antigravity" => {
+            v["type"] == "PLANNER_RESPONSE"
+                && v["status"] == "DONE"
+                && v["tool_calls"].as_array().is_none_or(Vec::is_empty)
+                && v["content"].as_str().is_some_and(|s| !s.trim().is_empty())
+        }
+        _ => false,
+    }
+}
+
 fn parse_session_file(provider: &str, path: &Path) -> Option<ParsedSession> {
     let (head, tail) = read_head_and_tail(path)?;
     let fallback_id = path
@@ -271,6 +292,7 @@ fn parse_session_file(provider: &str, path: &Path) -> Option<ParsedSession> {
     let mut project: Option<String> = None;
     let mut model: Option<String> = None;
     let mut prompt: Option<String> = None;
+    let mut completed_at = None;
     let mut last_event_at: Option<DateTime<Utc>> = None;
     let mut usage = Vec::new();
     let mut host: Option<String> = None;
@@ -333,6 +355,10 @@ fn parse_session_file(provider: &str, path: &Path) -> Option<ParsedSession> {
         let Ok(v) = serde_json::from_slice::<serde_json::Value>(line) else {
             continue;
         };
+        // Chỉ báo lượt trả lời đã kết thúc. Tiến trình có thể vẫn đang chạy.
+        if turn_finished(provider, &v) {
+            completed_at = parse_ts(&v).map(|t| t.timestamp_millis());
+        }
         if let Some(ts) = parse_ts(&v) {
             if last_event_at.is_none_or(|prev| ts > prev) {
                 last_event_at = Some(ts);
@@ -453,6 +479,7 @@ fn parse_session_file(provider: &str, path: &Path) -> Option<ParsedSession> {
         project,
         model,
         prompt,
+        completed_at,
         last_event_at,
         usage,
         host,
@@ -693,6 +720,7 @@ pub fn collect_recent_sessions_for_home(
             id: format!("{provider}:{}", parsed.session_id),
             provider,
             title,
+            completed_at: parsed.completed_at,
             model: parsed.model,
             status,
             step,
@@ -752,4 +780,25 @@ pub fn recent_sessions() -> Vec<RecentSession> {
     let mut sessions = collect_recent_sessions_for_home(&home, Utc::now(), &live);
     apply_session_settings(&mut sessions, cold_secs, settings.show_prompt_preview);
     sessions
+}
+
+#[cfg(test)]
+mod completion_tests {
+    use super::turn_finished;
+    use serde_json::json;
+
+    #[test]
+    fn completion_needs_an_explicit_final_response() {
+        for (provider, finished, pending) in [
+            ("codex", json!({"type":"event_msg","payload":{"type":"task_complete"}}),
+             json!({"type":"event_msg","payload":{"type":"task_started"}})),
+            ("claude", json!({"type":"assistant","message":{"stop_reason":"end_turn"}}),
+             json!({"type":"assistant","message":{"stop_reason":"tool_use"}})),
+            ("antigravity", json!({"type":"PLANNER_RESPONSE","status":"DONE","content":"Ok"}),
+             json!({"type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{}],"content":"Ok"})),
+        ] {
+            assert!(turn_finished(provider, &finished));
+            assert!(!turn_finished(provider, &pending));
+        }
+    }
 }

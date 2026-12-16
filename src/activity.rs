@@ -7,7 +7,9 @@ use std::{
 };
 mod quota;
 mod sessions;
+pub(crate) mod trend;
 pub use quota::{quota_rates, quota_rates_with_max_age};
+pub(crate) use sessions::antigravity_roots;
 pub use sessions::{
     apply_session_settings, collect_recent_sessions_for_home, match_live_provider, recent_sessions,
     RecentSession,
@@ -25,6 +27,8 @@ pub struct TempMetrics {
     pub observed_at: Option<String>,
     pub sample_seconds: Option<u64>,
     pub quota_burn_per_hour: BTreeMap<String, f64>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub quota_trends: BTreeMap<String, trend::QuotaTrend>,
     pub quota_sample_seconds: Option<u64>,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -176,6 +180,7 @@ fn activity_from_events(provider: &str, mut events: Vec<Event>, now: DateTime<Ut
             observed_at: Some(last.at.to_rfc3339()),
             sample_seconds: span.map(|s| s as u64),
             quota_burn_per_hour: BTreeMap::new(),
+            quota_trends: BTreeMap::new(),
             quota_sample_seconds: None,
         },
     }

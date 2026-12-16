@@ -46,7 +46,7 @@ apply_update() {
 case "${1:-}" in
     --restart-components) restart_components; exit $? ;;
     --apply-update) apply_update "${2:-}"; exit 0 ;;
-    --watch|--snapshot|report|--test-desktop|--test-telegram|--check-telegram) exec /usr/lib/quota-pulse/quota-pulse "$@" ;;
+    --watch|--snapshot|--agent|--mcp|report|--test-desktop|--test-telegram|--check-telegram) exec /usr/lib/quota-pulse/quota-pulse "$@" ;;
     --enable-extension)
         if ! gnome-extensions enable quota-pulse@local; then
             zenity --info --text='Nếu vừa cài gói lần đầu, hãy đăng xuất khi đã lưu công việc rồi đăng nhập lại để GNOME nhận extension mới; sau đó mở lại Bật widget Quota Pulse.'
