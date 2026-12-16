@@ -20,6 +20,8 @@ dest="$work/root"
 mkdir -p "$dest/DEBIAN" "$dest/usr/bin" "$dest/usr/lib/quota-pulse" "$dest/usr/lib/systemd/user" "$dest/usr/share/applications" "$dest/usr/share/gnome-shell/extensions/quota-pulse@local" "$dest/usr/share/doc/quota-pulse"
 install -m755 "$binary" "$dest/usr/lib/quota-pulse/quota-pulse"
 strip --strip-unneeded "$dest/usr/lib/quota-pulse/quota-pulse" 2>/dev/null || true
+# Chỉ các bản hiểu trạng thái kết nối v1 mới cung cấp đường dẫn này.
+ln "$dest/usr/lib/quota-pulse/quota-pulse" "$dest/usr/lib/quota-pulse/mcp-resume-v1"
 install -m755 "$root/packaging/installed-launcher.sh" "$dest/usr/bin/quota-pulse"
 install -m644 "$root/packaging/"*.desktop "$dest/usr/share/applications/"
 install -m644 "$root/packaging/"*.service "$dest/usr/lib/systemd/user/"

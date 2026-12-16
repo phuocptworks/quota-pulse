@@ -130,10 +130,15 @@ impl Server {
     }
 }
 
-fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
-    let mut server = Server::default();
+fn serve<R: BufRead>(
+    mut server: Server,
+    mut input: R,
+    mut output: impl Write,
+    before_read: impl Fn(&Server, &R) -> io::Result<()>,
+) -> io::Result<()> {
     let mut buf = Vec::new();
     loop {
+        before_read(&server, &input)?;
         buf.clear();
         let n = Read::by_ref(&mut input)
             .take(MAX_FRAME + 1)
@@ -159,8 +164,75 @@ fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
     }
 }
 
+// dpkg thay inode khi nâng cấp. Chỉ nạp lại ở ranh giới giữa hai yêu cầu,
+// khi toàn bộ phản hồi đã ghi ra và không còn byte nào trong bộ đệm đọc.
+fn reload_target() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    if dir != std::path::Path::new("/usr/lib/quota-pulse") {
+        return None;
+    }
+    Some(dir.join("quota-pulse"))
+}
+
 pub fn run() -> io::Result<()> {
-    serve(io::stdin().lock(), io::stdout().lock())
+    use rustix::event::{poll, PollFd, PollFlags};
+    use std::os::unix::{fs::MetadataExt, process::CommandExt};
+
+    let mut server = Server::default();
+    let mut args = std::env::args().skip(2);
+    if args.next().as_deref() == Some("--resume-v1") {
+        let version = args.next();
+        server.version = VERSIONS
+            .into_iter()
+            .find(|v| Some(*v) == version.as_deref());
+        server.ready = server.version.is_some();
+    }
+    let target = reload_target();
+    let running = std::fs::metadata("/proc/self/exe").ok();
+    // Đọc trực tiếp fd 0 để kiểm soát toàn bộ phần đọc trước của BufReader.
+    let stdin = io::stdin();
+    use std::os::fd::AsFd;
+    let reader = io::BufReader::new(std::fs::File::from(stdin.as_fd().try_clone_to_owned()?));
+    serve(server, reader, io::stdout().lock(), |state, input| {
+        let (Some(path), Some(old), Some(version)) = (&target, &running, state.version) else {
+            return Ok(());
+        };
+        if !state.ready || !input.buffer().is_empty() {
+            return Ok(());
+        }
+        // Chờ dữ liệu trước khi kiểm tra để lần gọi đầu tiên sau cập nhật nhận bản mới.
+        let mut fds = [PollFd::new(input.get_ref(), PollFlags::IN)];
+        loop {
+            match poll(&mut fds, None) {
+                Err(rustix::io::Errno::INTR) => continue,
+                result => {
+                    result?;
+                    break;
+                }
+            }
+        }
+        if !fds[0].revents().contains(PollFlags::IN) {
+            return Ok(());
+        }
+        if let (Ok(new), Ok(marker)) = (
+            std::fs::symlink_metadata(path),
+            std::fs::symlink_metadata(path.with_file_name("mcp-resume-v1")),
+        ) {
+            if new.is_file()
+                && (new.dev(), new.ino()) == (marker.dev(), marker.ino())
+                && new.uid() == old.uid()
+                && new.mode() & 0o022 == 0
+                && (new.dev(), new.ino()) != (old.dev(), old.ino())
+            {
+                // exec giữ PID và stdio. Nếu file tạm thiếu hoặc exec lỗi, tiếp tục bản cũ.
+                let _ = std::process::Command::new(path)
+                    .args(["--mcp", "--resume-v1", version])
+                    .exec();
+            }
+        }
+        Ok(())
+    })
 }
 
 #[cfg(test)]
@@ -203,7 +275,7 @@ mod tests {
             "{{\n{}\n{{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":0}}\n",
             "x".repeat(70000)
         );
-        serve(input.as_bytes(), &mut out).unwrap();
+        serve(Server::default(), input.as_bytes(), &mut out, |_, _| Ok(())).unwrap();
         let lines: Vec<Value> = out
             .split(|b| *b == b'\n')
             .filter_map(|v| serde_json::from_slice(v).ok())
