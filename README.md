@@ -12,6 +12,10 @@ Desktop and Ubuntu Dock monitor for AI coding quotas, token burn, and active age
 
 It tracks **Codex**, **Claude**, and **Antigravity** right next to your Dock so you can check remaining quota, burn rate, cache warmth, and running sessions without opening a terminal.
 
+![Overview compares session and weekly limits across three providers. Codex may run out 1 hour 40 minutes before reset.](docs/screenshots/overview-en.png)
+
+*All screenshots use simulated data.*
+
 ---
 
 ## Installation on Ubuntu 24.04 amd64 (GNOME 46)
@@ -118,6 +122,8 @@ Choose Graphite Apricot (default), Apricot Warm or Graphite Blue in **Settings**
 - **Reports:** Token and cache usage summaries from local logs for any 1 to 366 day range (defaults to the last 7 days), shared with `quota-pulse report`.
 - **Settings:** Live **English / Vietnamese** switch, theme picker, usage/reset display modes, unfocus behavior (`pinned` defaults to Codex + Claude), split-dock and pacing toggles, editable **Alert & Cache** thresholds (`5m / 75% / 40% / 80% / 20%` defaults + Reset), refresh interval, and Launch at Login (`systemd --user`).
 
+![Reports shows six hours of token usage and seven-day totals by provider.](docs/screenshots/reports-en.png)
+
 ### System Tray & Launcher
 
 Closing (`×`) or minimizing (`—`) sends the popup to the Ubuntu AppIndicator tray (`Show / Hide Popup`, `Dock Widget: On / Off`, `Quit`). Opening **Quota Pulse** from the launcher starts `quota-pulse.service`, enables `quota-pulse@local` if needed, and brings up the popup.
@@ -137,6 +143,8 @@ Register `/usr/bin/quota-pulse --mcp` with a local stdio client. Call `get_quota
 ## Continue in another chat
 
 Open **Handoff** or **Activity → Handoff** and select the destination. Review the preview, then copy it into the new chat. **New handoff** starts with a blank note. Use **Show handoff only** when session details are hidden.
+
+![Handoff preview for a ticket booking page, with progress, a mobile test to run and the option to include quota.](docs/screenshots/handoff-en.png)
 
 - **Antigravity on this computer** can resume by ID when a unique local session, the registered agy-dart tool and a recent checkpoint match in the default store. The checkpoint must be at most six hours old and lag activity by at most five minutes. The receiving chat must check access and project identity. Choose an independent brief if it lacks access.
 - **Other destinations** including ChatGPT Chat, Work and Claude Cowork receive a standalone brief. Orca sources and unverified sessions use this mode too. With prompt preview enabled, Quota Pulse reads recent local session metadata and up to 2 MiB from the selected Codex, Claude or Antigravity log. It extracts short user and agent excerpts, file names and selected command exit codes when available. A public Codex progress update is labeled as unverified until a final answer arrives. Earlier decisions and risks are hints to verify. No model runs. Missing data stays editable. Import plain text or Markdown (256 KiB, 8,000 characters of notes) for chats without accessible logs.

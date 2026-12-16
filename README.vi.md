@@ -12,6 +12,10 @@
 
 Quota Pulse nằm cạnh Ubuntu Dock, theo dõi **Codex**, **Claude** và **Antigravity** để xem nhanh quota còn lại, nhịp tiêu thụ, độ ấm cache và các phiên đang chạy mà không cần mở terminal.
 
+![Tổng quan so sánh hạn mức phiên và tuần của ba nguồn. Codex có thể hết quota trước giờ cấp lại 1 giờ 40 phút.](docs/screenshots/overview-vi.png)
+
+*Tất cả ảnh minh họa đều dùng dữ liệu giả lập.*
+
 ---
 
 ## Cài đặt trên Ubuntu 24.04 amd64 (GNOME 46)
@@ -118,6 +122,8 @@ Chọn Graphite Apricot (mặc định), Apricot Warm hoặc Graphite Blue trong
 - **Reports:** Tổng hợp token và cache từ log nội bộ theo khoảng 1 đến 366 ngày (mặc định 7 ngày gần nhất), dùng chung logic với `quota-pulse report`.
 - **Settings:** Đổi **English / Tiếng Việt** ngay lập tức, chọn theme, kiểu hiển thị, hành vi khi mất focus (`pinned` mặc định giữ Codex + Claude), ngưỡng cảnh báo & cache (`5m / 75% / 40% / 80% / 20%` mặc định + Reset), chu kỳ làm mới và khởi động cùng hệ thống (`systemd --user`).
 
+![Báo cáo hiển thị lượng token trong 6 giờ và tổng mức dùng 7 ngày theo từng nguồn.](docs/screenshots/reports-vi.png)
+
 ### Khay hệ thống & Launcher
 
 Bấm Đóng (`×`) hoặc Thu nhỏ (`—`) đều thu gọn popup xuống khay Ubuntu AppIndicator (`Show / Hide Popup`, `Dock Widget: On / Off`, `Quit`). Mở **Quota Pulse** từ menu ứng dụng sẽ tự bật `quota-pulse.service`, bật `quota-pulse@local` nếu chưa bật rồi mở popup.
@@ -137,6 +143,8 @@ JSON phiên bản 1 trả về `quotas` cho nguồn đang bật và đủ dữ l
 ## Tiếp tục trong chat khác
 
 Mở **Bàn giao** hoặc **Hoạt động → Bàn giao** và chọn nơi tiếp tục. Rà lại bản xem trước, sao chép rồi dán vào chat mới. **Tạo bàn giao** mở ghi chú trống. Chọn **Chỉ hiện bản bàn giao** nếu đang ẩn chi tiết phiên.
+
+![Bản bàn giao trang đặt vé với tiến độ, bước kiểm tra trên điện thoại và tùy chọn đính kèm quota.](docs/screenshots/handoff-vi.png)
 
 - **Antigravity trên máy này** dùng ID nếu có duy nhất một phiên phù hợp, công cụ agy-dart đã đăng ký và mốc mới trong kho mặc định. Mốc tối đa sáu giờ tuổi và không chậm hơn hoạt động gần nhất quá năm phút. Chat mới cần kiểm tra quyền và dự án. Nếu thiếu quyền, chọn bản độc lập.
 - **Đích khác** như ChatGPT Chat, Work, Claude Cowork hoặc nguồn Orca và phiên chưa xác minh dùng bản độc lập. Khi bật xem trước prompt, Quota Pulse kiểm tra metadata phiên gần đây và đọc tối đa 2 MiB cuối log Codex, Claude hoặc Antigravity đã chọn. Bản nháp trích yêu cầu, phản hồi, tên tệp và mã thoát của một số lệnh nếu có. Ứng dụng ghi riêng cập nhật tiến độ công khai của Codex là chưa xác minh khi chưa có phản hồi cuối. Cần xác minh lại quyết định và rủi ro trước đó. Ứng dụng không gọi AI. Có thể chỉnh sửa và nhập tệp văn bản hoặc Markdown (256 KiB, tổng 8.000 ký tự ghi chú) nếu không có log.
