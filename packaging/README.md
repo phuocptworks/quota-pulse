@@ -38,10 +38,22 @@ Mẫu mới báo lỗi riêng của provider vẫn là một lần ghi thành c�
 Dùng `python3 tests/package_update.py` với đường dẫn gói mới. Có thể truyền thêm các gói cũ để đối chiếu những thành phần thay đổi khi nâng cấp. Bài thử tray cần `xvfb`, `xdotool`, `python3-dbus` và một session D-Bus riêng. Nó chạy popup thật nhưng mô phỏng lệnh điều khiển dịch vụ và GNOME.
 
 ```bash
-deb=target/package/quota-pulse_0.1.5_amd64.deb
+deb=target/package/quota-pulse_0.1.6_amd64.deb
 cargo test --locked --no-default-features
 node tests/model.mjs
 python3 tests/package_update.py "$deb"
 dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/restart_tray.py "$deb"
 systemd-analyze --user verify packaging/quota-pulse*.service
 ```
+
+### Phụ thuộc 0.1.6
+
+Lượt đọc quota Antigravity dùng `bubblewrap` để che cấu hình MCP và plugin, cần quyền tạo namespace Linux. Không có đường chạy CLI ngoài môi trường cô lập khi bước này thất bại.
+
+### AppArmor trên Ubuntu 24.04
+
+Gói cài `/etc/apparmor.d/quota-pulse` dưới dạng conffile cho hai đường dẫn `/usr/lib/quota-pulse/quota-pulse` và `/usr/lib/quota-pulse/mcp-resume-v1`. Profile `flags=(unconfined)` cấp `userns,` để `bubblewrap` kế thừa quyền tạo user namespace khi Ubuntu 24.04 bật `kernel.apparmor_restrict_unprivileged_userns=1`.
+
+Hook `postinst` nạp profile khi AppArmor đang bật, trước khi cập nhật phiên desktop, kể cả cài mới. Lỗi nạp chỉ in cảnh báo; dấu `/etc/apparmor.d/disable/quota-pulse` của quản trị viên được tôn trọng. Purge dọn dấu disable, force-complain và local của riêng profile này.
+
+Kiểm tra cú pháp bằng `apparmor_parser -Q -K packaging/apparmor/quota-pulse` trong mã nguồn; kiểm tra profile đang nạp bằng `sudo aa-status` và nhãn tiến trình bằng `cat /proc/<pid>/attr/current` (phải là `quota-pulse`). Trên runner sạch đã cài gói, chạy `python3 tests/installed_sandbox.py`; bài kiểm tra dùng HOME tạm và CLI giả, không gọi tài khoản thật. Thiếu AppArmor, restriction hoặc binary cài đặt đều là lỗi; bài kiểm tra không tự cài hay nạp profile.

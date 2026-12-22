@@ -138,6 +138,7 @@ fn provider(remaining: f64) -> Provider {
 #[test]
 fn quota_fresh_reset_offline_and_source_gate() {
     let mut previous = Snapshot {
+        antigravity_session: None,
         schema_version: 1,
         updated_at: "2026-12-07T11:59:00Z".into(),
         provider_quotas: BTreeMap::from([("antigravity".into(), provider(80.0))]),
@@ -171,6 +172,7 @@ fn publisher_atomic_monotonic() {
     let dir = tempfile::tempdir().unwrap();
     std::env::set_var("XDG_CACHE_HOME", dir.path());
     let s = Snapshot {
+        antigravity_session: None,
         schema_version: 1,
         updated_at: now().to_rfc3339(),
         provider_quotas: BTreeMap::new(),
@@ -514,6 +516,7 @@ fn quota_rates_respects_dynamic_refresh_interval_window() {
         activity: Default::default(),
     };
     let prev_230 = Snapshot {
+        antigravity_session: None,
         schema_version: 1,
         updated_at: (now - chrono::Duration::seconds(230)).to_rfc3339(),
         provider_quotas: BTreeMap::from([("codex".into(), mk_provider(80.0))]),
@@ -532,6 +535,7 @@ fn quota_rates_respects_dynamic_refresh_interval_window() {
     assert!(rates.get("session").is_some_and(|v| *v > 0.0));
 
     let prev_430 = Snapshot {
+        antigravity_session: None,
         schema_version: 1,
         updated_at: (now - chrono::Duration::seconds(430)).to_rfc3339(),
         provider_quotas: BTreeMap::from([("codex".into(), mk_provider(80.0))]),

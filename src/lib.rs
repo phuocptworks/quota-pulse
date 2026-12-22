@@ -50,6 +50,8 @@ pub struct Snapshot {
     pub provider_quotas: BTreeMap<String, Provider>,
     #[serde(default)]
     pub recent_sessions: Vec<activity::RecentSession>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub antigravity_session: Option<String>,
 }
 pub fn home() -> PathBuf {
     std::env::var_os("HOME")
@@ -68,7 +70,15 @@ pub fn collect() -> Snapshot {
     providers.insert("codex".into(), providers::codex::read());
     let (claude, api_time) = providers::claude::read_sample(&claude_activity, now);
     providers.insert("claude".into(), claude);
+    let anti_session = read_settings()
+        .enabled_providers
+        .iter()
+        .any(|id| id == "antigravity")
+        .then(providers::antigravity::session_marker)
+        .flatten();
     providers.insert("antigravity".into(), providers::antigravity::read());
+    let anti_session = anti_session
+        .filter(|before| providers::antigravity::session_marker().as_ref() == Some(before));
     let previous = read_snapshot();
     for (id, provider) in &mut providers {
         provider.activity = if id == "claude" {
@@ -77,8 +87,15 @@ pub fn collect() -> Snapshot {
             activity::read(id)
         };
         let sampled_at = if id == "claude" { api_time } else { None };
-        activity::trend::record(id, provider, previous.as_ref(), now.timestamp(), sampled_at);
-        if let Some(previous) = &previous {
+        let prior = previous.as_ref().filter(|snapshot| {
+            id != "antigravity"
+                || providers::antigravity::same_session(
+                    snapshot.antigravity_session.as_deref(),
+                    anti_session.as_deref(),
+                )
+        });
+        activity::trend::record(id, provider, prior, now.timestamp(), sampled_at);
+        if let Some(previous) = prior {
             provider.activity.temp_metrics.quota_burn_per_hour =
                 activity::quota_rates(id, provider, previous, now);
             if !provider
@@ -99,6 +116,7 @@ pub fn collect() -> Snapshot {
         updated_at: now.to_rfc3339(),
         provider_quotas: providers,
         recent_sessions: activity::recent_sessions(),
+        antigravity_session: anti_session,
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]

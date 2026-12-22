@@ -92,6 +92,7 @@ mod tests {
             });
         }
         let mut s = Snapshot {
+            antigravity_session: None,
             schema_version: 1,
             updated_at: now.to_rfc3339(),
             recent_sessions: vec![],

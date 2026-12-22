@@ -40,6 +40,7 @@ fn burn_requires_two_complete_cli_usage_samples_from_one_group() {
     }))
     .unwrap();
     let previous = |p| Snapshot {
+        antigravity_session: None,
         schema_version: 1,
         updated_at: (now - Duration::minutes(1)).to_rfc3339(),
         provider_quotas: BTreeMap::from([("antigravity".into(), p)]),

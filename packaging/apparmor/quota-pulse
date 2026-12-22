@@ -1,0 +1,8 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+# Cho phép bubblewrap kế thừa quyền tạo user namespace trên Ubuntu 24.04.
+profile quota-pulse /usr/lib/quota-pulse/{quota-pulse,mcp-resume-v1} flags=(unconfined) {
+  userns,
+  include if exists <local/quota-pulse>
+}

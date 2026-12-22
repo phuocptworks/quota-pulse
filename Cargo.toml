@@ -1,6 +1,6 @@
 [package]
 name = "quota-pulse"
-version = "0.1.5"
+version = "0.1.6"
 edition = "2021"
 license = "MIT"
 build = "build.rs"
@@ -18,7 +18,7 @@ reqwest = { version = "0.13", default-features = false, features = ["blocking", 
 tauri = { version = "~2.11.5", optional = true, features = ["tray-icon"] }
 walkdir = "2"
 tempfile = "3"
-rustix = { version = "1", features = ["event"] }
+rustix = { version = "1", features = ["event", "fs"] }
 rusqlite = { version = "0.37.0", features = ["bundled"] }
 
 [build-dependencies]

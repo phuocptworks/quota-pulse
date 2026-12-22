@@ -61,3 +61,11 @@
 @media(min-width:850px){
  #view-settings .bot-options summary{font-size:14px}
 }
+
+#dock-dialog{margin:auto;width:min(390px,92vw);padding:20px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:12px}
+#dock-dialog::backdrop{background:rgb(0 0 0 / 60%)}
+#dock-dialog h2{margin:0;font-size:17px}
+#dock-dialog p{margin:12px 0 20px;font-size:14px;line-height:1.5;color:var(--secondary)}
+#dock-dialog>div{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+#dock-dialog button,#dock-setup{font-size:13px;min-height:34px}
+#dock-dialog button:focus-visible,#dock-setup:focus-visible{outline:2px solid var(--accent);outline-offset:3px}

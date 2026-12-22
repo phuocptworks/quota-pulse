@@ -23,6 +23,7 @@ fn sample(t: i64, left: f64) -> Snapshot {
         activity: Default::default(),
     };
     Snapshot {
+        antigravity_session: None,
         schema_version: 1,
         updated_at: at.to_rfc3339(),
         provider_quotas: BTreeMap::from([("codex".into(), provider)]),
@@ -342,4 +343,19 @@ fn legacy_settings_and_invalid_monitor_fall_back_safely() {
         serde_json::from_str(r#"{"dockMonitor":"-1","dockDensity":"huge"}"#).unwrap();
     assert_eq!(settings.sanitized(), AppSettings::default());
     assert!(!Preferences::default().agent_done);
+}
+
+#[test]
+fn quiet_hours_blocks_automatic_desktop_even_critical() {
+    let cfg = Preferences { quiet: true, desktop: true, telegram: true, ..Preferences::default() };
+    for (hour, minute) in [(22,0), (23,59), (0,0), (6,59)] {
+        let now = Local.with_ymd_and_hms(2026,1,15,hour,minute,0).unwrap();
+        let mut snap = sample(0, 1.);
+        snap.updated_at = now.to_rfc3339();
+        State::default().tick(&snap, &AppSettings::default(), &cfg, now, |_,_| panic!("Không gửi tự động trong Quiet hours"));
+    }
+    assert!(!cfg.muted(420));
+    assert!(!cfg.muted(1319));
+    let cfg = Preferences { quiet: true, quiet_start: 600, quiet_end: 660, ..Preferences::default() };
+    assert!(!cfg.muted(599) && cfg.muted(600) && cfg.muted(659) && !cfg.muted(660));
 }

@@ -219,12 +219,122 @@ let dockStatus = 'unsupported';
 let checkingDock = false;
 const widgetsAvailable = () => dockStatus === 'active' || dockStatus === 'standalone';
 
+let dockBusy = false;
+let dockFeedback = '';
+
+function dockInfo(state) {
+  const tr = alertText;
+  switch (state) {
+    case 'missing':
+      return [tr('Extension not installed','Chưa cài tiện ích'),
+        tr('Install the bundled copy for your account.', 'Cài bản đi kèm ứng dụng cho tài khoản này.'),
+        tr('Install extension','Cài tiện ích')];
+    case 'disabled':
+      return [tr('Extension is off','Tiện ích đang tắt'),
+        tr('You can turn it off again in GNOME Extensions.', 'Có thể tắt lại trong GNOME Extensions.'),
+        tr('Enable extension','Bật tiện ích')];
+    case 'reload':
+      return [tr('Extension installed','Đã cài tiện ích'),
+        tr('On X11, press Alt+F2, type r and press Enter. Then check again.',
+          'Trên X11, nhấn Alt+F2, gõ r rồi nhấn Enter. Sau đó kiểm tra lại.')];
+    case 'relogin':
+      return [tr('Extension installed','Đã cài tiện ích'),
+        tr('Save your work, then sign out and back in when convenient. You can keep using Quota Pulse until then.',
+          'Khi thuận tiện, lưu công việc rồi đăng xuất và đăng nhập lại. Trong lúc chờ, bạn vẫn dùng được Quota Pulse.')];
+    case 'incomplete':
+      return [tr('Incomplete installation','Thiếu tệp tiện ích'),
+        tr('Check the existing extension files or reinstall the .deb package. No files were overwritten.',
+          'Kiểm tra thư mục tiện ích hoặc cài lại gói .deb. Ứng dụng không ghi đè tệp cũ.')];
+    case 'unknown':
+      return [tr('GNOME did not respond','GNOME chưa phản hồi'),
+        tr('Check again in a moment.', 'Vui lòng kiểm tra lại sau ít giây.')];
+    default:
+      return [tr('Widgets unavailable','Widget chưa khả dụng'),
+        tr('Check Quota Pulse in GNOME Extensions.', 'Kiểm tra Quota Pulse trong GNOME Extensions.')];
+  }
+}
+
+function dockDialog(state) {
+  if (dockBusy || document.querySelector('#dock-dialog')) return;
+  const tr = alertText;
+  const install = state === 'missing';
+  const [title, hint, action] = dockInfo(state);
+  const dialog = el('dialog');
+  dialog.id = 'dock-dialog';
+  dialog.setAttribute('aria-labelledby','dock-title');
+  dialog.setAttribute('aria-describedby','dock-description');
+  const heading = el('h2','', action ? action + '?' : title);
+  heading.id = 'dock-title';
+  const text = el('p','', !action ? hint : install
+    ? tr('Quota Pulse will copy its bundled GNOME extension to your user account. It runs in GNOME Shell, reads local quota and session data, and can show session titles. No download or administrator access is needed. You can enable it after GNOME loads it.',
+         'Quota Pulse sẽ chép tiện ích GNOME đi kèm vào thư mục cá nhân. Tiện ích chạy trong GNOME Shell, đọc quota và thông tin phiên trên máy, có thể hiện tên phiên. Không cần tải thêm hay cấp quyền quản trị. Bạn có thể bật sau khi GNOME nạp tiện ích.')
+    : tr('The extension runs in GNOME Shell. It reads local quota and session data and can show session titles on your desktop. You can turn it off in GNOME Extensions.',
+         'Tiện ích chạy trong GNOME Shell, đọc quota và thông tin phiên trên máy, có thể hiện tên phiên trên màn hình. Bạn có thể tắt trong GNOME Extensions.'));
+  text.id = 'dock-description';
+  const controls = el('div');
+  const cancel = el('button','ho-trigger',action ? tr('Not now','Để sau') : tr('Close','Đóng'));
+  cancel.onclick = () => dialog.close();
+  controls.append(cancel);
+  if (action) {
+    const confirm = el('button','ho-copy',action);
+    controls.append(confirm);
+    confirm.onclick = async () => {
+      if (dockBusy) return;
+      dockBusy = confirm.disabled = cancel.disabled = true;
+      confirm.textContent = tr('Working…','Đang xử lý…');
+      const result = await window.__TAURI__.core.invoke('setup_dock', {action: install ? 'install' : 'enable'}).catch(() => 'unknown');
+      dockBusy = false;
+      dialog.close();
+      dockFeedback = '';
+      if (install && (result === 'install_failed' || result === 'missing')) {
+        dockFeedback = tr('Could not install. Check folder permissions and free space.', 'Không cài được. Kiểm tra quyền ghi và dung lượng trống.');
+      } else if (result === 'disabled' && !install) {
+        dockFeedback = tr('Still off. Check the main switch in GNOME Extensions.', 'Vẫn đang tắt. Kiểm tra công tắc chung trong GNOME Extensions.');
+      }
+      dockStatus = result === 'install_failed' ? 'missing' : result;
+      if (result === 'reload' || result === 'relogin') localStorage.setItem('qp-dock-offer','pending');
+      openPreferences.set('dock',true);
+      renderSettings(false);
+      const warning = document.querySelector('#dock-warning');
+      if (warning) warning.style.display = widgetsAvailable() ? '' : 'none';
+      if (widgetsAvailable() && settings.showDockWidget) {
+        localStorage.setItem('qp-dock-offer','done');
+        Desktop.notice(tr('Extension enabled','Đã bật tiện ích'));
+      } else {
+        alertPane = 'general';
+        document.querySelector('button[data-view=settings]').click();
+        (document.querySelector('#dock-setup') || document.querySelector('#dock-section > summary'))?.focus();
+      }
+    };
+  }
+  dialog.oncancel = e => { if (dockBusy) e.preventDefault(); };
+  dialog.onclose = () => dialog.remove();
+  dialog.append(heading,text,controls);
+  document.body.append(dialog);
+  dialog.showModal();
+  cancel.focus();
+}
+
+async function offerDock() {
+  const key = 'qp-dock-offer';
+  if (localStorage.getItem(key) === 'done' || document.hidden) return;
+  const state = await window.__TAURI__.core.invoke('dock_status').catch(() => 'unknown');
+  if (!document.querySelector('#view-overview.active') || document.hidden) return;
+  if (state === 'active' || state === 'standalone') localStorage.setItem(key,'done');
+  if (!['missing','disabled','reload','relogin'].includes(state)) return;
+  const stage = ['reload','relogin'].includes(state) ? 'pending' : state;
+  if (localStorage.getItem(key) === stage) return;
+  localStorage.setItem(key, stage);
+  dockDialog(state);
+}
+
 async function checkDock() {
-  if (checkingDock || document.hidden || !document.querySelector('#view-settings.active')) return;
+  if (dockBusy || checkingDock || document.hidden || !document.querySelector('#view-settings.active')) return;
   checkingDock = true;
   try {
-    const next = await window.__TAURI__.core.invoke('dock_status').catch(() => 'unsupported');
-    if (!next || next === dockStatus) return;
+    const next = await window.__TAURI__.core.invoke('dock_status').catch(() => 'unknown');
+    if (dockBusy || !next || next === dockStatus) return;
+    dockFeedback = '';
     dockStatus = next;
     renderSettings(false);
     const warning = document.querySelector('#dock-warning');
@@ -938,24 +1048,34 @@ function renderSettings(updateNav = true) {
 
   if (dockStatus !== 'unsupported') {
     list = preferenceGroup(root, 'dock', 'Dock Widgets');
+    list.id = 'dock-section';
     const notice = (title, hint) => {
       const row = el('div', 's-row');
       const info = el('div');
       info.append(el('strong', '', title), el('small', '', hint));
       row.append(info);
       list.append(row);
+      return row;
     };
-    if (dockStatus === 'missing') {
-      notice(tr('Extension not detected','Chưa tìm thấy tiện ích'),
-        tr('Install the Quota Pulse extension. If just installed, sign out and back in.',
-          'Cài tiện ích Quota Pulse. Nếu vừa cài, hãy đăng xuất rồi đăng nhập lại.'));
-    } else if (dockStatus === 'disabled') {
-      notice(tr('Extension is off','Tiện ích đang tắt'),
-        tr('Open Extensions and enable Quota Pulse.', 'Mở Extensions và bật Quota Pulse.'));
-    } else if (!widgetsAvailable()) {
-      notice(tr('Widgets unavailable','Widget chưa khả dụng'),
-        tr('Check Quota Pulse in GNOME Extensions.', 'Kiểm tra Quota Pulse trong GNOME Extensions.'));
+    if (!widgetsAvailable()) {
+      const [title,hint,action] = dockInfo(dockStatus);
+      const row = notice(title, dockFeedback || hint);
+      row.setAttribute('role','status');
+      const button = el('button',action ? 'ho-copy' : 'ho-trigger',action || tr('Check again','Kiểm tra lại'));
+      button.id = 'dock-setup';
+      button.onclick = async () => {
+        if (action) return dockDialog(dockStatus);
+        button.disabled = true;
+        await checkDock();
+        button.disabled = false;
+        if (button.isConnected) Desktop.notice(tr('Status unchanged','Trạng thái chưa thay đổi'));
+      };
+      row.append(button);
     } else {
+      if (!settings.showDockWidget) {
+        notice(tr('Widgets hidden','Đang ẩn widget'),
+          tr('Turn on Dock Widget in the tray menu.', 'Bật Widget Dock trong menu khay hệ thống.'));
+      }
       if (dockStatus === 'standalone') {
         notice(tr('Standalone widgets','Widget độc lập'),
           tr('Enable Ubuntu Dock or Dash to Dock to match its background.',
@@ -1090,7 +1210,8 @@ async function init() {
   document.querySelector('#refresh').onclick = () => refresh(true);
   await refresh(true);
   const action=await window.__TAURI__.core.invoke('initial_action').catch(()=>null);
-  if(action)window.quickAction(action);
+  if(action === 'offer-dock') offerDock();
+  else if(action)window.quickAction(action);
   window.addEventListener('focus', checkDock);
   document.addEventListener('visibilitychange', checkDock);
   document.addEventListener('visibilitychange', () => refresh(false));

@@ -22,31 +22,31 @@ Quota Pulse nằm cạnh Ubuntu Dock, theo dõi **Codex**, **Claude** và **Anti
 
 ## Cài đặt trên Ubuntu 24.04 amd64 (GNOME 46)
 
-[Quota Pulse 0.1.5](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.5) bổ sung báo cáo tương tác, bàn giao phiên và máy chủ MCP cục bộ.
+[Quota Pulse 0.1.6](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.6) cô lập lượt đọc quota Antigravity khỏi cấu hình MCP và plugin của bạn, thêm phụ thuộc `bubblewrap`, phục hồi nhanh hơn sau mất Internet và xử lý rõ hơn HTTP 429 cùng yêu cầu xác minh tài khoản.
 
-Tải [quota-pulse_0.1.5_amd64.deb](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.5/quota-pulse_0.1.5_amd64.deb) và [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.5/SHA256SUMS.txt) vào cùng một thư mục trống. Mở Terminal tại đó và chọn hướng dẫn phù hợp bên dưới. Nếu kiểm tra SHA256 thất bại, lệnh sẽ dừng trước khi cài. Hãy tải lại cả hai tệp rồi thử lại.
+Tải [quota-pulse_0.1.6_amd64.deb](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.6/quota-pulse_0.1.6_amd64.deb) và [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.6/SHA256SUMS.txt) vào cùng một thư mục trống. Mở Terminal tại đó và chọn hướng dẫn phù hợp bên dưới. Nếu kiểm tra SHA256 thất bại, lệnh sẽ dừng trước khi cài. Hãy tải lại cả hai tệp rồi thử lại.
 
-### Nâng cấp từ 0.1.4 hoặc cài lần đầu
+### Nâng cấp từ bất kỳ phiên bản cũ nào hoặc cài lần đầu
 
 1. Kiểm tra gói, cài đặt rồi xem loại phiên GNOME.
 
    ```bash
-   sha256sum -c SHA256SUMS.txt && sudo apt install ./quota-pulse_0.1.5_amd64.deb
+   sha256sum -c SHA256SUMS.txt && sudo apt install ./quota-pulse_0.1.6_amd64.deb
    echo "$XDG_SESSION_TYPE"
    ```
 
-2. Gói `.deb` đã có sẵn tiện ích GNOME của Quota Pulse. Để GNOME nạp tiện ích, làm theo hướng dẫn cho loại phiên của bạn.
+2. Gói `.deb` đã có sẵn tiện ích GNOME của Quota Pulse. Để GNOME nạp tiện ích, làm theo hướng dẫn cho loại phiên của bạn. Khi nâng cấp từ 0.1.5, bạn có thể bỏ qua việc nạp lại GNOME Shell.
    - **`wayland`** — Lưu công việc, đăng xuất rồi đăng nhập lại khi thuận tiện. Trong lúc chờ, bạn vẫn dùng được cửa sổ Quota Pulse.
    - **`x11`** — Nhấn `Alt+F2`, gõ `r` rồi nhấn `Enter`.
 
-3. Mở **Quota Pulse** từ danh sách ứng dụng để khởi động dịch vụ nền và bật widget. Chọn dịch vụ trong **Settings** rồi đăng nhập công cụ tương ứng.
+3. Mở **Quota Pulse** từ danh sách ứng dụng để khởi động dịch vụ nền và chọn có thiết lập widget hay không. Chọn dịch vụ trong **Settings** rồi đăng nhập công cụ tương ứng.
    - **Codex** — Codex CLI
    - **Claude** — [Claude Desktop](#dùng-claude-desktop-trên-linux) hoặc Claude Code
    - **Antigravity** — Antigravity CLI (`agy`)
 
 ### Nâng cấp từ 0.1.0 đến 0.1.3
 
-- **Đã cài bằng gói `.deb`** — Làm theo bước 1 và 2 trong mục **Cài lần đầu**. Thiết lập cá nhân được giữ nguyên. GNOME cần nạp lại widget để hiện màu cảnh báo mới trên Dock.
+- **Đã cài bằng gói `.deb`** — Làm theo bước 1 và 2 trong mục [Cài đặt trên Ubuntu 24.04 amd64 (GNOME 46)](#cài-đặt-trên-ubuntu-2404-amd64-gnome-46). Thiết lập cá nhân được giữ nguyên. Chỉ cần nạp lại GNOME Shell khi cài lần đầu hoặc nâng cấp từ 0.1.4 trở xuống; nâng cấp từ 0.1.5 có thể bỏ qua.
 - **Đã tự build bản 0.1.0 vào `~/.local/`** — Gỡ bản cài thủ công trước để tránh xung đột với các tệp của gói `.deb` trong `/usr/`.
 
   ```bash
@@ -55,7 +55,7 @@ Tải [quota-pulse_0.1.5_amd64.deb](https://github.com/phuocptworks/quota-pulse/
   rm -rf ~/.local/share/gnome-shell/extensions/quota-pulse@local ~/.local/bin/quota-pulse
   ```
 
-  Sau đó làm theo cả ba bước trong mục **Cài lần đầu**.
+  Sau đó làm theo cả ba bước trong mục [Cài đặt trên Ubuntu 24.04 amd64 (GNOME 46)](#cài-đặt-trên-ubuntu-2404-amd64-gnome-46).
 
 ---
 
@@ -71,13 +71,13 @@ systemctl --user is-active quota-pulse.service
 
 Khi hoạt động bình thường, extension có trạng thái `ACTIVE` và dịch vụ trả về `active`.
 
-Nếu popup bị đơ, chọn **Restart Quota Pulse** trong menu khay. Xem thêm [packaging/README.md](packaging/README.md) và [ghi chú phát hành 0.1.5](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.5). Dịch vụ nền (`quota-pulse.service`) tự khôi phục nếu ngừng ghi dữ liệu mới, nên không cần khởi động lại GNOME Shell chỉ để xử lý lỗi popup.
+Nếu popup bị đơ, chọn **Restart Quota Pulse** trong menu khay. Xem thêm [packaging/README.md](packaging/README.md) và [ghi chú phát hành 0.1.6](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.6). Dịch vụ nền (`quota-pulse.service`) tự khôi phục nếu ngừng ghi dữ liệu mới, nên không cần khởi động lại GNOME Shell chỉ để xử lý lỗi popup.
 
 ---
 
 ## Tính năng
 
-### Điểm mới trong 0.1.5
+### Tổng quan và cài đặt
 
 | Vị trí | Cách dùng |
 |---|---|
@@ -135,7 +135,7 @@ Chọn Graphite Apricot (mặc định), Apricot Warm hoặc Graphite Blue trong
 
 ### Khay hệ thống & Launcher
 
-Bấm Đóng (`×`) hoặc Thu nhỏ (`—`) đều thu gọn popup xuống khay Ubuntu AppIndicator (`Show / Hide Popup`, `Dock Widget: On / Off`, `Quit`). Mở **Quota Pulse** từ menu ứng dụng sẽ tự bật `quota-pulse.service`, bật `quota-pulse@local` nếu chưa bật rồi mở popup.
+Bấm Đóng (`×`) hoặc Thu nhỏ (`—`) đều thu gọn popup xuống khay Ubuntu AppIndicator (`Show / Hide Popup`, `Dock Widget: On / Off`, `Quit`). Mở **Quota Pulse** từ menu ứng dụng sẽ tự bật `quota-pulse.service`, mở popup và hỏi ý kiến bạn trước khi thiết lập tiện ích.
 
 ---
 

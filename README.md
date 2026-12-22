@@ -22,31 +22,31 @@ It tracks **Codex**, **Claude**, and **Antigravity** right next to your Dock so 
 
 ## Installation on Ubuntu 24.04 amd64 (GNOME 46)
 
-[Quota Pulse 0.1.5](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.5) adds interactive reports, session handoff and a local MCP server.
+[Quota Pulse 0.1.6](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.6) isolates Antigravity quota reads from your MCP and plugin configuration, adds the `bubblewrap` dependency, recovers faster after Internet outages, and handles HTTP 429 and account verification more clearly.
 
-Download [quota-pulse_0.1.5_amd64.deb](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.5/quota-pulse_0.1.5_amd64.deb) and [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.5/SHA256SUMS.txt) into the same empty folder. Open a terminal there and follow the instructions below for your installation. If the SHA256 check fails, the installation stops. Download both files again before retrying.
+Download [quota-pulse_0.1.6_amd64.deb](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.6/quota-pulse_0.1.6_amd64.deb) and [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.6/SHA256SUMS.txt) into the same empty folder. Open a terminal there and follow the instructions below for your installation. If the SHA256 check fails, the installation stops. Download both files again before retrying.
 
-### Upgrading from 0.1.4 or installing for the first time
+### Upgrading from any earlier version or installing for the first time
 
 1. Verify the package, install it, and check your GNOME session type.
 
    ```bash
-   sha256sum -c SHA256SUMS.txt && sudo apt install ./quota-pulse_0.1.5_amd64.deb
+   sha256sum -c SHA256SUMS.txt && sudo apt install ./quota-pulse_0.1.6_amd64.deb
    echo "$XDG_SESSION_TYPE"
    ```
 
-2. The `.deb` includes the Quota Pulse GNOME extension. To load it, follow the instructions for your session.
+2. The `.deb` includes the Quota Pulse GNOME extension. To load it, follow the instructions for your session. You can skip reloading GNOME Shell when upgrading from 0.1.5.
    - **`wayland`** — Save your work, then log out and back in when convenient. You can use the Quota Pulse popup in the meantime.
    - **`x11`** — Press `Alt+F2`, type `r`, and press `Enter`.
 
-3. Open **Quota Pulse** from the app launcher to start the background service and enable the widget. Choose your providers in **Settings** and sign in to the tools you use.
+3. Open **Quota Pulse** from the app launcher to start the background service and choose whether to set up the widget. Choose your providers in **Settings** and sign in to the tools you use.
    - **Codex** — Codex CLI
    - **Claude** — [Claude Desktop](#using-claude-desktop-on-linux) or Claude Code
    - **Antigravity** — Antigravity CLI (`agy`)
 
 ### Upgrading from 0.1.0 through 0.1.3
 
-- **Installed from a `.deb` package** — Follow steps 1 and 2 under **First installation**. Your settings are preserved. GNOME needs to reload the updated widget to show the new alert colors on the Dock.
+- **Installed from a `.deb` package** — Follow steps 1 and 2 under [Installation on Ubuntu 24.04 amd64 (GNOME 46)](#installation-on-ubuntu-2404-amd64-gnome-46). Your settings are preserved. Reload GNOME Shell only for a first installation or an upgrade from 0.1.4 or older; an upgrade from 0.1.5 can skip it.
 - **Built 0.1.0 manually under `~/.local/`** — Remove the old manual installation first so it does not override the package files under `/usr/`.
 
   ```bash
@@ -55,7 +55,7 @@ Download [quota-pulse_0.1.5_amd64.deb](https://github.com/phuocptworks/quota-pul
   rm -rf ~/.local/share/gnome-shell/extensions/quota-pulse@local ~/.local/bin/quota-pulse
   ```
 
-  Then follow all three steps under **First installation**.
+  Then follow all three steps under [Installation on Ubuntu 24.04 amd64 (GNOME 46)](#installation-on-ubuntu-2404-amd64-gnome-46).
 
 ---
 
@@ -71,13 +71,13 @@ systemctl --user is-active quota-pulse.service
 
 The extension should report `ACTIVE` and the service should return `active`.
 
-If the popup freezes, click **Restart Quota Pulse** in the tray menu. More details are in [packaging/README.md](packaging/README.md) and [the 0.1.5 release notes](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.5). The background service (`quota-pulse.service`) recovers on its own if it stops writing new snapshots, so avoid force-restarting GNOME Shell just to fix the popup.
+If the popup freezes, click **Restart Quota Pulse** in the tray menu. More details are in [packaging/README.md](packaging/README.md) and [the 0.1.6 release notes](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.6). The background service (`quota-pulse.service`) recovers on its own if it stops writing new snapshots, so avoid force-restarting GNOME Shell just to fix the popup.
 
 ---
 
 ## Features
 
-### New in 0.1.5
+### Overview and settings
 
 | Where | How it works |
 |---|---|
@@ -135,7 +135,7 @@ Choose Graphite Apricot (default), Apricot Warm or Graphite Blue in **Settings**
 
 ### System Tray & Launcher
 
-Closing (`×`) or minimizing (`—`) sends the popup to the Ubuntu AppIndicator tray (`Show / Hide Popup`, `Dock Widget: On / Off`, `Quit`). Opening **Quota Pulse** from the launcher starts `quota-pulse.service`, enables `quota-pulse@local` if needed, and brings up the popup.
+Closing (`×`) or minimizing (`—`) sends the popup to the Ubuntu AppIndicator tray (`Show / Hide Popup`, `Dock Widget: On / Off`, `Quit`). Opening **Quota Pulse** from the launcher starts `quota-pulse.service`, brings up the popup and asks for your consent before setting up the extension.
 
 ---
 

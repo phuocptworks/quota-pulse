@@ -1,5 +1,13 @@
 #!/bin/sh
 set -eu
+# Nạp trước mọi nhánh thoát và trước khi cập nhật phiên desktop.
+if [ "${1:-}" = configure ] && [ ! -e /etc/apparmor.d/disable/quota-pulse ] &&
+   [ -f /etc/apparmor.d/quota-pulse ] && command -v aa-enabled >/dev/null 2>&1 && aa-enabled --quiet 2>/dev/null; then
+    if ! command -v apparmor_parser >/dev/null 2>&1 ||
+       ! apparmor_parser -r -T -W /etc/apparmor.d/quota-pulse >/dev/null 2>&1; then
+        echo "Quota Pulse: cảnh báo, không thể nạp AppArmor profile; Antigravity có thể không đọc được quota." >&2
+    fi
+fi
 pending=/run/quota-pulse.pending
 [ "$1" = configure ] && [ -n "${2:-}" ] && [ -f "$pending" ] || exit 0
 read -r parts < "$pending"

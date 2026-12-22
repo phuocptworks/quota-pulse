@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+# Theo dh_apparmor: giữ profile đang nạp, chỉ dọn dấu cấu hình khi purge.
+if [ "${1:-}" = purge ]; then
+    rm -f /etc/apparmor.d/disable/quota-pulse
+    rm -f /etc/apparmor.d/force-complain/quota-pulse
+    rm -f /etc/apparmor.d/local/quota-pulse
+    rmdir /etc/apparmor.d/local 2>/dev/null || true
+fi
+exit 0

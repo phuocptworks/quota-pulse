@@ -2,6 +2,8 @@ name: Release
 
 on:
   push:
+    branches:
+      - 'release/**'
     tags:
       - 'v*'
   workflow_dispatch:
@@ -42,12 +44,15 @@ jobs:
 
       - name: Run extension tests
         run: |
+          node --check ui/app.js
           node --check extension/extension.js
           node --check extension/model.mjs
           node tests/model.mjs
 
       - name: Run Rust unit tests
-        run: cargo test --locked --no-default-features
+        run: |
+          cargo test --locked --no-default-features
+          cargo test --locked --features desktop --bin quota-pulse
 
       - name: Build release binary
         run: cargo build --locked --release --features desktop,tauri/custom-protocol
@@ -58,6 +63,12 @@ jobs:
           ls -lh target/package/*.deb
           (cd target/package && sha256sum *.deb > SHA256SUMS.txt)
           cat target/package/SHA256SUMS.txt
+
+      - name: Verify installed sandbox on clean runner
+        run: |
+          sudo apt-get install -y ./target/package/quota-pulse_*_amd64.deb
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          python3 tests/installed_sandbox.py
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')

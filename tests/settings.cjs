@@ -17,6 +17,9 @@ const path = require('node:path');
         const prefs = {windows: [], quiet: true, daily: true};
         window.__TAURI__ = {core: {invoke: async (name, args) => {
           switch (name) {
+            case 'setup_dock':
+              (window.setupCalls ??= []).push(args.action);
+              return window.mockDock = window.setupResult;
             case 'dock_status': return window.mockDock || 'active';
             case 'get_settings': return {language, unfocusMode: 'pinned'};
             case 'save_settings': return args.settings;
@@ -67,6 +70,45 @@ const path = require('node:path');
         assert.equal(await dock.locator('select').count(), ['active','standalone'].includes(mode) ? 2 : 0);
         if (mode === 'disabled') await dock.getByText(/Extensions/).waitFor();
       }
+      const setup = dock.locator('#dock-setup');
+      const dialog = page.locator('#dock-dialog');
+      const mockState = (state, result) => page.evaluate(async ([state, result]) => {
+        window.mockDock = state;
+        window.setupResult = result;
+        await checkDock();
+      }, [state, result]);
+      for (const width of [490,854]) {
+        await page.setViewportSize({width,height:680});
+        for (const state of ['missing','disabled']) {
+          await mockState(state, 'active');
+          await setup.click();
+          await dialog.waitFor();
+          assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('#dock-dialog button')), true);
+          if (process.env.QP_SHOTS) await page.screenshot({path:path.join(process.env.QP_SHOTS, language+'-'+width+'-'+state+'.png')});
+          await page.keyboard.press('Escape');
+          await dialog.waitFor({state:'detached'});
+        }
+      }
+      assert.equal(await page.evaluate(() => window.setupCalls), undefined);
+      for (const [state, result] of [['missing','relogin'],['disabled','disabled'],['disabled','active']]) {
+        await mockState(state,result);
+        await setup.click();
+        await dialog.locator('.ho-copy').click();
+        await dialog.waitFor({state:'detached'});
+        if (result === 'relogin') await dock.getByText(/sign out|đăng xuất/).waitFor();
+        if (result === 'disabled') await dock.getByText(/main switch|công tắc chung/).waitFor();
+      }
+      assert.deepEqual(await page.evaluate(()=>window.setupCalls),['install','enable','enable']);
+      await background.waitFor();
+      await page.locator('[data-view=overview]').click();
+      await page.evaluate(async () => {window.mockDock='disabled';await offerDock();});
+      assert.equal(await dialog.count(),0);
+      await page.evaluate(async () => {localStorage.removeItem('qp-dock-offer');await offerDock();});
+      await dialog.locator('button').first().click();
+      await dialog.waitFor({state:'detached'});
+      await page.evaluate(() => offerDock());
+      assert.equal(await dialog.count(),0);
+      await page.locator('[data-view=settings]').click();
       await nav.locator('button').nth(2).click();
       await page.locator('.bot-options.dependent').waitFor();
       for (const key of ['quiet', 'daily']) {

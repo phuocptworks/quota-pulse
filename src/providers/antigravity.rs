@@ -2,10 +2,9 @@
 use crate::{Limit, Provider};
 use chrono::DateTime;
 use serde_json::Value;
-use std::io::Read;
+mod engine;
+pub(crate) use engine::{same_session, session_marker};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -14,7 +13,7 @@ const EPOCH_SENTINEL_FLOOR_SECS: i64 = 86_400;
 
 pub fn read() -> Provider {
     // Không giữ mẫu cũ: mỗi lần lỗi đều tạo Provider mới với windows rỗng.
-    match fetch() {
+    match engine::sample() {
         Ok(windows) => {
             let mut provider = Provider::missing("Antigravity · Gemini Models", "");
             provider.windows = windows;
@@ -23,7 +22,7 @@ pub fn read() -> Provider {
             provider.quota_source = Some("cli.usage".into());
             provider
         }
-        Err(reason) => Provider::missing("Antigravity", &format!("No data: {reason}")),
+        Err(reason) => Provider::missing("Antigravity", &format!("No data: {}", reason.message())),
     }
 }
 
@@ -130,61 +129,6 @@ fn is_executable(path: &Path) -> bool {
     std::fs::metadata(path)
         .map(|meta| meta.is_file() && (meta.permissions().mode() & 0o111 != 0))
         .unwrap_or(false)
-}
-
-fn fetch() -> Result<Vec<Limit>, String> {
-    let bin = resolve_agy_binary()
-        .ok_or_else(|| "không tìm thấy CLI agy trong PATH hoặc ~/.local/bin".to_owned())?;
-    let mut child = Command::new(bin)
-        .args(["-p", "/usage", "--output-format", "json"])
-        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| "không chạy được CLI agy".to_owned())?;
-
-    let mut stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| "không đọc được stdout của agy".to_owned())?;
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let res = stdout
-            .by_ref()
-            .take(MAX_STDOUT_BYTES + 1)
-            .read_to_end(&mut buf)
-            .map(|_| buf);
-        let _ = tx.send(res);
-    });
-
-    let bytes = match rx.recv_timeout(TIMEOUT) {
-        Ok(Ok(data)) => data,
-        Ok(Err(_)) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("lỗi đọc stdout từ agy /usage".into());
-        }
-        Err(_) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("agy /usage quá thời gian chờ".into());
-        }
-    };
-
-    let status = child
-        .wait()
-        .map_err(|_| "không lấy được mã thoát của agy".to_owned())?;
-    if !status.success() {
-        return Err("agy /usage thoát lỗi hoặc chưa đăng nhập".into());
-    }
-    if bytes.len() as u64 > MAX_STDOUT_BYTES {
-        return Err("đầu ra agy /usage vượt giới hạn kích thước".into());
-    }
-    let text = String::from_utf8(bytes)
-        .map_err(|_| "đầu ra agy /usage không phải UTF-8 hợp lệ".to_owned())?;
-    parse(&text)
 }
 
 #[cfg(test)]

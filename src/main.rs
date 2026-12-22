@@ -1,3 +1,5 @@
+#[cfg(feature = "desktop")]
+mod dock;
 mod mcp;
 #[cfg(feature = "desktop")]
 mod restart;
@@ -106,47 +108,17 @@ fn monitor_count(window: tauri::WebviewWindow) -> usize {
 #[cfg(feature = "desktop")]
 #[tauri::command]
 async fn dock_status() -> &'static str {
-    tauri::async_runtime::spawn_blocking(|| {
-        use std::collections::HashMap;
-        type Info = HashMap<String, gio::glib::Variant>;
-        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-        if !desktop.is_empty() && !desktop.split(':').any(|d| d.eq_ignore_ascii_case("gnome")) {
-            return "unsupported";
-        }
-        let extensions = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)
-            .and_then(|bus| {
-                bus.call_sync(
-                    Some("org.gnome.Shell.Extensions"),
-                    "/org/gnome/Shell/Extensions",
-                    "org.gnome.Shell.Extensions",
-                    "ListExtensions",
-                    None,
-                    None,
-                    gio::DBusCallFlags::NONE,
-                    1500,
-                    gio::Cancellable::NONE,
-                )
-            })
-            .ok()
-            .and_then(|reply| reply.child_value(0).get::<HashMap<String, Info>>());
-        let Some(extensions) = extensions else {
-            return if desktop.is_empty() { "unsupported" } else { "unknown" };
-        };
-        let state = |uuid: &str| {
-            let value = extensions.get(uuid)?.get("state")?;
-            value.get::<f64>().or_else(|| value.get::<u32>().map(f64::from))
-        };
-        match state("quota-pulse@local") {
-            None => "missing",
-            Some(1.0) if state("ubuntu-dock@ubuntu.com") == Some(1.0)
-                || state("dash-to-dock@micxgx.gmail.com") == Some(1.0) => "active",
-            Some(1.0) => "standalone",
-            Some(2.0 | 6.0) => "disabled",
-            _ => "error",
-        }
-    })
-    .await
-    .unwrap_or("unknown")
+    tauri::async_runtime::spawn_blocking(dock::status)
+        .await
+        .unwrap_or("unknown")
+}
+
+#[cfg(feature = "desktop")]
+#[tauri::command]
+async fn setup_dock(action: String) -> &'static str {
+    tauri::async_runtime::spawn_blocking(move || dock::setup(&action))
+        .await
+        .unwrap_or("unknown")
 }
 
 #[cfg(feature = "desktop")]
@@ -405,6 +377,8 @@ fn tray_rows(data: &serde_json::Value, vi: bool, used: bool) -> Vec<String> {
 fn initial_action() -> Option<String> {
     let arg = std::env::args().nth(1)?;
     match arg.as_str() {
+        "--show-popup" if !quota_pulse::settings_path()
+            .with_file_name(".extension-enabled-once").exists() => Some("offer-dock".into()),
         "--quick-copy" | "--quick-pass" | "--quick-refresh" | "--quick-privacy" => {
             Some(arg[8..].to_owned())
         }
@@ -530,6 +504,7 @@ fn main() {
             focused_provider,
             monitor_count,
             dock_status,
+            setup_dock,
             window_layout,
             geometry,
             quota_history,

@@ -172,6 +172,7 @@ mod tests {
         let now = Utc::now();
         let mut prefs = AppSettings::default();
         let mut snap = Snapshot {
+            antigravity_session: None,
             schema_version: 1,
             updated_at: now.to_rfc3339(),
             provider_quotas: Default::default(),
