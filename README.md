@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="icons/128x128.png" alt="Quota Pulse icon" width="96" height="96" />
-</p>
+![Quota Pulse: know before your AI quota runs out. The app warns that Codex may run out 1 hour 40 minutes before reset.](docs/assets/hero-en.png)
 
 # Quota Pulse
 

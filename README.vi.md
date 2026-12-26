@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="icons/128x128.png" alt="Quota Pulse icon" width="96" height="96" />
-</p>
+![Quota Pulse: thấy trước lúc hết quota AI. Ứng dụng báo Codex có thể hết quota trước giờ cấp lại 1 giờ 40 phút.](docs/assets/hero-vi.png)
 
 # Quota Pulse
 
