@@ -10,15 +10,25 @@ Desktop and Ubuntu Dock monitor for AI coding quotas, token burn, and active age
 
 It tracks **Codex**, **Claude**, and **Antigravity** right next to your Dock so you can check remaining quota, burn rate, cache warmth, and running sessions without opening a terminal.
 
-![GNOME Dock Widgets with Codex quota on the left and a ticket booking session with cache and token usage on the right](docs/screenshots/dock-en.png)
+![GNOME Dock Widgets with quota and reset times for Codex, Claude and Antigravity on the left and a ticket booking session with cache and token usage on the right](docs/screenshots/dock-en.png)
 
-![Overview compares session and weekly limits across three providers. Codex may run out 1 hour 40 minutes before reset.](docs/screenshots/overview-en.png)
+![Overview shows today's tokens and consumption history above session and weekly limits for three providers. Codex may run out 1 hour 40 minutes before reset.](docs/screenshots/overview-en.png)
 
 *All screenshots use simulated data.*
+
+## At a glance
+
+- **See who can work now.** Session and weekly quota for all three agents sit on your Dock, each with its reset time.
+- **Know before you run out.** Forecasts compare your current pace with the next reset and warn you on the desktop or Telegram.
+- **Waste less weekly quota.** Overview shows what is about to expire, and an optional hook tells your agents which AI has quota to spare.
+- **Move work between AIs.** Handoff turns a session into a brief you review, then paste into another chat.
+- **Local by design.** No account, no telemetry. See [what it reads](#data-access-security--privacy).
 
 ---
 
 ## Installation on Ubuntu 24.04 amd64 (GNOME 46)
+
+> The `main` branch and this guide describe **0.1.7**, which is still a release candidate. The latest published package is **0.1.6**, so some features and screenshots here are newer than the download below. See [what is new in 0.1.7](docs/releases/v0.1.7.md).
 
 [Quota Pulse 0.1.6](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.6) isolates Antigravity quota reads from your MCP and plugin configuration, adds the `bubblewrap` dependency, recovers faster after Internet outages, and handles HTTP 429 and account verification more clearly.
 
@@ -80,10 +90,33 @@ If the popup freezes, click **Restart Quota Pulse** in the tray menu. More detai
 | Where | How it works |
 |---|---|
 | **Overview** | A small chart appears after 3 samples within the last 30 minutes. Forecasts need a known reset time, at least 5 minutes of data and 2 decreases in the same cycle. A source change or long gap starts a new series. |
+| **Weekly quota chart** | Under **Quota → Weekly**, view up to 30 days of weekly quota history, scheduled or early reset markers, and providers with spare weekly quota. Switching accounts can also appear as an early reset. |
 | **Provider suggestion** | Expand the overview advice. All enabled providers must have fresh session and weekly readings and at least two must be enabled. The app compares each provider’s lower percentage and favors the highest one, excluding providers at the low quota threshold or projected to run out early. It never switches providers automatically. |
 | **Privacy** | Hide session details. In Handoff, select **Show handoff only** to review the brief temporarily. It hides again when the window loses focus. |
-| **Settings → General** | Choose Auto, Full, Compact or Minimal density. Widgets reduce detail to fit. Minimal shows the most constrained limit. Use the primary display, follow the focused window or select a display number. Optionally match the Dock background or turn off hover previews. |
-| **Settings → Alerts** | Turn on **Agent finished a turn** to receive provider names and session counts through enabled desktop and Telegram channels. This starts off. The app checks the 10 most recent sessions on refresh, skips quiet hours and requires a completion event in the log. |
+| **Settings → General** | Choose Auto, Full, Compact or Minimal density. Compact first shows the reset beside 5H/WK, then drops it when space is tight; Dock percentages are whole numbers. Widgets reduce detail to fit. Minimal shows the most constrained limit. Use the primary display, follow the focused window or select a display number. Optionally match the Dock background or turn off hover previews. **Surplus quota first** lets agents know which AI has plenty of weekly quota about to expire. See [Surplus quota first](#surplus-quota-first). When enabled, Overview also shows quota opened near a reset as the reserve gradually shrinks to 3% in the final hour (session) or 24 hours (weekly), with session opening subject to available weekly quota. |
+| **Settings → Alerts** | Turn on **Agent finished a turn** to receive provider names and session counts through enabled desktop and Telegram channels. This starts off. The app checks the 10 most recent sessions on refresh, skips times muted by the quiet schedule, and requires a completion event in the log. |
+
+### Surplus quota first
+
+Weekly quota you have not used is lost at the reset. With this switch on, Claude Code, Codex and Antigravity know which AI has plenty of weekly quota about to expire, so you can give it the large tasks first. The app never switches or starts an AI for you.
+
+The switch is under **Settings → General** and is off by default. It appears only when at least one of the three has a configuration folder on this machine.
+
+When you turn it on, pick the AIs and click **Add hook**. The app adds one command (a hook) to these files and leaves your other settings alone:
+
+| Agent | File |
+|---|---|
+| Claude Code | `~/.claude/settings.json` (or under `$CLAUDE_CONFIG_DIR`) |
+| Codex | `~/.codex/hooks.json` (or under `$CODEX_HOME`) |
+| Antigravity | `~/.gemini/config/hooks.json` |
+
+Before each change, the app copies the original to `~/.local/share/quota-pulse/hook-backups/` and keeps the latest copy per AI. The hook runs locally, makes no network calls and does not store your messages. Within a chat session it repeats the reminder only when quota changes a lot or after an hour.
+
+**Codex** runs the hook only after you approve it: open Codex, type `/hooks` and approve the Quota Pulse hook.
+
+Turn the switch off before uninstalling the app to remove the added commands. If you forget, a leftover command does nothing.
+
+If `~/.claude/hooks/quota_priority.py` exists, the app uses that hook instead: the switch only toggles `~/.config/quota-anchor/priority.disabled` and applies from the next turn.
 
 ### Quota Alerts & Forecasts
 
@@ -91,13 +124,15 @@ Configure alerts under **Settings → Alerts**. Alerts keep firing as long as `q
 
 | Option | Behavior |
 |---|---|
-| Desktop, Telegram & Dock colors | Each channel toggles independently (Telegram starts off). The **Test** button bypasses Quiet Hours. |
+| Desktop, Telegram & Dock colors | Each channel toggles independently (Telegram starts off). The **Test** button bypasses the quiet schedule. |
 | Threshold alerts | Defaults are **20%** (low), **5%** (critical), and **0%** (exhausted). Pick Session or Weekly per provider (Codex, Claude, Antigravity). |
 | Burn forecast | Estimates when quota will run out and how much to cut back using the last 30 minutes of usage. Needs a known reset time, at least 5 minutes of same-period data, and two quota drops. |
-| Quiet Hours & Daily Summary | Off by default. Uses your local system clock and handles overnight windows. Once Quiet Hours end, only alerts that still apply are sent. |
+| Weekly surplus | Off by default. Alerts once per cycle per channel when a provider has spare weekly quota approaching reset. |
+| Quiet schedule | Off by default. One master switch for both channels, then a mode for each weekday: **Off**, **Hours** (its own start and end) or **All day**. Uses your local system clock. An overnight range belongs to the day it starts, so Monday 19:00 to 09:00 ends on Tuesday morning. After an **All day** day, an overnight day also stays silent from midnight until its end time. **Copy to other days** applies one day's mode and times to the days you pick. Settings from 0.1.7-rc.3 and earlier are converted to the same muted times and rewritten only when you save. |
+| Daily summary | Off by default. Sent once a day at your chosen time, and skipped while quiet. Once quiet time ends, only alerts that still apply are sent. |
 | History | **Settings → History** keeps the last 50 deliveries, including test pings and errors. |
 
-Each channel alerts once per escalating threshold in a cycle. Failed deliveries retry after 30 minutes if the alert still holds, while higher-severity alerts go out immediately outside Quiet Hours. You can also enable a notification when quota resets.
+Each channel alerts once per escalating threshold in a cycle. Failed deliveries retry after 30 minutes if the alert still holds, while higher-severity alerts go out immediately outside quiet time. You can also enable a notification when quota resets.
 
 To set up Telegram, open **Settings → Alerts → Manage Telegram bot**, paste your bot token and private Chat ID, and click **Connect**. Quota Pulse checks that it is a private chat, saves the token in **GNOME Keyring**, and turns Telegram on. **Check connection** verifies the bot without sending a message, and **Forget bot** unlinks it.
 
@@ -105,7 +140,9 @@ Telegram quota alerts only contain the provider name, quota window, percentage, 
 
 ### Dock Widgets
 
-The widget adapts to all four Dock edges. On top and bottom Docks, the Quota and Activity pills sit side by side; on left and right Docks, they stack vertically and expand on hover. Hold `Ctrl` and drag one pill onto the other to swap them.
+The widget adapts to all four Dock edges. On top and bottom Docks, the Quota and Activity pills sit side by side; hold `Ctrl` and drag one pill onto the other to swap them. For a left or right Dock, including the default Ubuntu Dock, choose where quota shows in **Settings**: **Top bar** (default) puts one number per pinned agent in the GNOME bar, **Bottom bar** shows a single bar with rings, reset times and the active session, and **In the Dock** puts quota rings in the Dock's largest empty gap on the selected display. The rings slide and hide with the Dock. When space runs out, all agents move to the top bar; they return only when there is an extra 24 px of room (scaled for HiDPI). Without a left or right Dock on the selected display, this option uses the top bar. Leaving the choice unset still means **Top bar**.
+
+Inside the Dock, the outer ring shows the 5-hour session and the inner ring shows weekly quota. The bare whole number is the window with the least quota left, marked `W` when it is weekly (`WK` in the top bar). Both rings and the number follow **Left/Used**. Provider colors identify agents, a green dot means running, and quota warnings always include `▲` or `!`. Missing weekly data hides the inner ring; stale or missing readings show an empty track and `—`. Click a ring or press Enter/Space to toggle the app window; hover for the reset time and forecast when hover preview is enabled. Rings cannot be dragged and never show a session title.
 
 - **Quota** shows the percentage used or left and the reset time when there is enough room.
 - **Agent Activity** shows the active session, provider, and state.
@@ -113,20 +150,21 @@ The widget adapts to all four Dock edges. On top and bottom Docks, the Quota and
 
 Choose Graphite Apricot (default), Apricot Warm or Graphite Blue in **Settings**. [Dock Widgets](extension/README.md)
 
-### Desktop window · Compact (490 px) / Full View (854 px)
+### Desktop window · Compact (560 px) / Full View (854 px)
 
 <details>
-<summary>View the Compact layout (490 px)</summary>
+<summary>View the Compact layout (560 px)</summary>
 
-<img src="docs/screenshots/compact-en.png" width="490" alt="Compact Overview with session and weekly limits stacked for each provider" />
+<img src="docs/screenshots/compact-en.png" width="560" alt="Compact Overview with token charts at the top, one card per provider, session and weekly limits side by side, and a session timeline" />
 
 </details>
 
-- **Overview** shows session and weekly quota, pacing, forecasts and a 1D/7D token chart. Switch to Full View to compare both limits side by side.
+- **Overview** puts all three providers in one view, with session and weekly quota side by side, reset times and a forecast. Click a card for burn rate, Safe Burn, the 30-minute trend and cache. The 1D/7D token chart and consumption history stay open at the top.
 - **Settings → Sharing** lets you select one or all sources, a message or JSON and optional forecasts. Review the preview, then copy it into Chat, Work or Cowork. Shared timestamps use UTC. If a source is stale, select a fresh source or wait for a new reading.
 - **Handoff** keeps your draft across tabs. Turning on privacy clears the draft from the popup. Save it first if needed.
 - **Activity:** Live list of the 10 most recent sessions over the past 6 hours across Codex, Claude, Antigravity Desktop, and Antigravity (Orca). Uses bounded 128 KiB tail reads with `(len, mtime)` caching, `/proc` liveness checks, subagent grouping, and a `Show prompt preview` toggle.
 - **Reports:** Token and cache usage summaries from local logs for any 1 to 366 day range (defaults to the last 7 days), shared with `quota-pulse report`.
+- **Light and dark:** The sun or moon button in the header switches between the light and dark themes. **Settings → General → Language & appearance** also offers **System** and shows the current mode in its title row.
 - **Settings:** Live **English / Vietnamese** switch, theme picker, usage/reset display modes, unfocus behavior (`pinned` defaults to Codex + Claude), split-dock and pacing toggles, editable **Alert & Cache** thresholds (`5m / 75% / 40% / 80% / 20%` defaults + Reset), refresh interval, and Launch at Login (`systemd --user`).
 
 ![Reports shows six hours of token usage and seven-day totals by provider.](docs/screenshots/reports-en.png)
@@ -166,7 +204,7 @@ Review excerpts and imported text for confidential information and unsafe instru
 |---|---|---|
 | **Codex** | Spawns local `codex app-server` (no token extraction) | Rollout JSONL and `session_index.jsonl` under `~/.codex/` |
 | **Claude** | Claude Code OAuth, with local Claude Desktop usage history as a fallback | Session JSONL and `subagents/` under `~/.claude/projects/` |
-| **Antigravity** | Runs official CLI `agy -p "/usage" --output-format json` only | Trajectory/brain logs under `~/.gemini/antigravity/brain` and `~/.config/orca/agy-sessions/*/brain` |
+| **Antigravity** | Runs official CLI `agy -p "/usage" --output-format json` only | Trajectory/brain logs under `~/.gemini/antigravity/brain`, `~/.gemini/antigravity-cli/brain` and `~/.config/orca/agy-sessions/*/brain` |
 
 Quota Pulse has no account system or telemetry. For Claude Code it reads local OAuth credentials from `~/.claude/.credentials.json` (or `$CLAUDE_CONFIG_DIR`) to query `https://api.anthropic.com/api/oauth/usage`. It skips requests once the recorded `expiresAt` has passed and leaves sign-in and renewal to Claude Code.
 
@@ -185,7 +223,7 @@ For Antigravity, it only invokes `AGY_CLI_DISABLE_AUTO_UPDATE=true agy -p "/usag
 Missing values stay `No data` rather than falling back to `0%`, and snapshots older than `refreshIntervalSec * 2 + 60` seconds are never displayed as current.
 
 Known limits:
-- `/proc` liveness checks filter by your UID and match executable basename or `comm` (`codex`, `claude`, `claude-desktop`, `agy`, `antigravity`), so liveness is per provider rather than per individual session.
+- `/proc` liveness checks filter by your UID and match executable basename or `comm` (`codex`, `claude`, `claude-desktop`, `agy`, `antigravity`), so liveness is per provider for Codex and Antigravity. For Claude Code, the app also reads `~/.claude/sessions/<pid>.json` and checks the PID and process start time to get the status of each session. Without that file it falls back to the provider check.
 - Directory traversal caps at 20,000 files to keep scans fast.
 
 ---

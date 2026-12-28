@@ -10,15 +10,25 @@
 
 Quota Pulse nằm cạnh Ubuntu Dock, theo dõi **Codex**, **Claude** và **Antigravity** để xem nhanh quota còn lại, nhịp tiêu thụ, độ ấm cache và các phiên đang chạy mà không cần mở terminal.
 
-![Dock Widgets trên GNOME với quota Codex bên trái, phiên đặt vé và mức dùng token bên phải](docs/screenshots/dock-vi.png)
+![Dock Widgets trên GNOME với quota và giờ cấp lại của Codex, Claude, Antigravity bên trái, phiên đặt vé và mức dùng token bên phải](docs/screenshots/dock-vi.png)
 
-![Tổng quan so sánh hạn mức phiên và tuần của ba nguồn. Codex có thể hết quota trước giờ cấp lại 1 giờ 40 phút.](docs/screenshots/overview-vi.png)
+![Tổng quan có token hôm nay và lịch sử tiêu hao ở trên, hạn mức phiên và tuần của ba nguồn ở dưới. Codex có thể hết quota trước giờ cấp lại 1 giờ 40 phút.](docs/screenshots/overview-vi.png)
 
 *Tất cả ảnh minh họa đều dùng dữ liệu giả lập.*
+
+## Quota Pulse giúp gì cho bạn
+
+- **Biết ngay agent nào còn dùng được.** Quota phiên và tuần của cả ba agent nằm trên Dock, kèm giờ cấp lại.
+- **Biết trước khi hết quota.** Dự báo so nhịp dùng hiện tại với giờ cấp lại, rồi báo qua desktop hoặc Telegram.
+- **Bớt bỏ phí quota tuần.** Tổng quan cho thấy phần sắp hết hạn, và có thể thêm hook để agent biết AI nào còn dư.
+- **Chuyển việc giữa các AI.** Bàn giao biến một phiên thành bản tóm tắt để bạn xem lại rồi dán vào chat khác.
+- **Dữ liệu ở trên máy bạn.** Không cần tài khoản, không thu thập dữ liệu sử dụng. Xem [những gì ứng dụng đọc](#nguồn-dữ-liệu-bảo-mật--quyền-riêng-tư).
 
 ---
 
 ## Cài đặt trên Ubuntu 24.04 amd64 (GNOME 46)
+
+> Nhánh `main` và hướng dẫn này mô tả bản **0.1.7**, hiện còn là bản thử. Gói phát hành mới nhất là **0.1.6**, nên một số tính năng và ảnh ở đây mới hơn gói tải bên dưới. Xem [thay đổi trong 0.1.7](docs/releases/v0.1.7.md).
 
 [Quota Pulse 0.1.6](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.6) cô lập lượt đọc quota Antigravity khỏi cấu hình MCP và plugin của bạn, thêm phụ thuộc `bubblewrap`, phục hồi nhanh hơn sau mất Internet và xử lý rõ hơn HTTP 429 cùng yêu cầu xác minh tài khoản.
 
@@ -80,10 +90,33 @@ Nếu popup bị đơ, chọn **Restart Quota Pulse** trong menu khay. Xem thêm
 | Vị trí | Cách dùng |
 |---|---|
 | **Tổng quan** | Đường biểu diễn xuất hiện từ 3 mẫu trong 30 phút gần nhất. Dự báo cần ít nhất 5 phút và 2 lần giảm trong cùng chu kỳ, có giờ cấp lại. Khi đổi nguồn hoặc dữ liệu bị gián đoạn lâu, app lấy mẫu lại. |
+| **Biểu đồ quota tuần** | Trong **Quota → Tuần**, xem lịch sử quota tuần tới 30 ngày, đánh dấu các lần cấp lại đúng hạn hoặc sớm và liệt kê nguồn đang dư quota tuần. Đổi tài khoản cũng có thể hiện như cấp lại sớm. |
 | **Gợi ý AI** | Mở gợi ý trên Tổng quan. Cần bật ít nhất hai nguồn và tất cả nguồn đang bật đều có số liệu phiên và tuần còn hiệu lực. App loại các AI chạm ngưỡng quota thấp hoặc dự kiến hết sớm. Với mỗi AI còn lại, app lấy phần trăm nhỏ hơn giữa phiên và tuần rồi gợi ý AI có số này cao nhất. App không tự chuyển AI. |
 | **Riêng tư** | Ẩn chi tiết phiên. Trong Bàn giao, chọn **Chỉ hiện bản bàn giao** để xem tạm thời. Nội dung sẽ tự ẩn khi cửa sổ mất tiêu điểm. |
-| **Cài đặt → Chung** | Chọn mật độ Tự động, Đầy đủ, Thu gọn hoặc Tối giản. Khi thiếu chỗ, widget tự giảm chi tiết. Tối giản hiện hạn mức còn ít nhất. Chọn màn hình chính, theo cửa sổ hoặc số màn hình. Có thể bật đồng bộ nền Dock và tắt xem nhanh khi rê chuột. |
-| **Cài đặt → Cảnh báo** | Bật **Agent trả lời xong** để nhận tên AI và số phiên vừa xong lượt trên các kênh desktop và Telegram đang bật. Mặc định tắt. App kiểm tra trong 10 phiên gần nhất theo chu kỳ làm mới, bỏ qua giờ yên lặng và cần dấu hiệu kết thúc lượt trong log. |
+| **Cài đặt → Chung** | Chọn mật độ Tự động, Đầy đủ, Thu gọn hoặc Tối giản. Thu gọn hiện giờ reset cạnh 5H/WK rồi ẩn giờ khi thiếu chỗ; phần trăm trên Dock là số nguyên. Khi thiếu chỗ, widget tự giảm chi tiết. Tối giản hiện hạn mức còn ít nhất. Chọn màn hình chính, theo cửa sổ hoặc số màn hình. Có thể bật đồng bộ nền Dock và tắt xem nhanh khi rê chuột. **Ưu tiên quota dư** cho agent biết AI nào còn nhiều quota tuần sắp hết hạn, xem [Ưu tiên quota dư](#ưu-tiên-quota-dư). Khi bật, Tổng quan còn hiện quota được mở gần giờ reset do mức dự trữ giảm dần về 3% trong giờ cuối của phiên hoặc 24 giờ cuối của tuần, với điều kiện quota tuần cho phép mới mở phiên. |
+| **Cài đặt → Cảnh báo** | Bật **Agent trả lời xong** để nhận tên AI và số phiên vừa xong lượt trên các kênh desktop và Telegram đang bật. Mặc định tắt. App kiểm tra trong 10 phiên gần nhất theo chu kỳ làm mới, bỏ qua lúc đang trong lịch yên lặng, và cần dấu hiệu kết thúc lượt trong log. |
+
+### Ưu tiên quota dư
+
+Quota tuần chưa dùng sẽ mất khi tới giờ cấp lại. Bật công tắc này thì Claude Code, Codex và Antigravity biết AI nào còn nhiều quota tuần sắp hết hạn, để bạn giao việc lớn cho AI đó trước. App không tự đổi hay tự mở AI.
+
+Công tắc nằm trong **Cài đặt → Chung**, mặc định tắt. Công tắc chỉ hiện khi máy có thư mục cấu hình của ít nhất một trong ba AI trên.
+
+Khi bật, bạn chọn AI rồi bấm **Thêm hook**. App ghi thêm một lệnh (hook) vào các file dưới đây và giữ nguyên thiết lập khác:
+
+| Agent | File |
+|---|---|
+| Claude Code | `~/.claude/settings.json` (hoặc trong `$CLAUDE_CONFIG_DIR`) |
+| Codex | `~/.codex/hooks.json` (hoặc trong `$CODEX_HOME`) |
+| Antigravity | `~/.gemini/config/hooks.json` |
+
+Trước mỗi lần sửa, app chép bản gốc vào `~/.local/share/quota-pulse/hook-backups/` và giữ một bản mới nhất cho mỗi AI. Hook chạy trên máy, không gọi mạng và không lưu tin nhắn của bạn. Trong một phiên chat, hook chỉ nhắc lại khi quota thay đổi nhiều hoặc sau một giờ.
+
+**Codex** chỉ chạy hook sau khi bạn duyệt: mở Codex, gõ `/hooks` rồi duyệt hook của Quota Pulse.
+
+Trước khi gỡ app, hãy tắt công tắc để xóa các lệnh đã thêm. Nếu quên, lệnh còn sót sẽ không làm gì.
+
+Nếu có `~/.claude/hooks/quota_priority.py`, app dùng hook đó: công tắc chỉ bật tắt file `~/.config/quota-anchor/priority.disabled` và có tác dụng từ lượt kế tiếp.
 
 ### Cảnh báo & dự báo quota
 
@@ -91,13 +124,15 @@ Chỉnh trong **Settings → Alerts**. Khi `quota-pulse.service` đang chạy, c
 
 | Tùy chọn | Cách hoạt động |
 |---|---|
-| Desktop, Telegram & màu Dock | Bật tắt riêng từng kênh (Telegram mặc định tắt). Nút **Test** gửi thử được cả trong giờ yên lặng. |
+| Desktop, Telegram & màu Dock | Bật tắt riêng từng kênh (Telegram mặc định tắt). Nút **Test** gửi thử được cả khi đang trong lịch yên lặng. |
 | Cảnh báo theo ngưỡng | Mặc định báo ở **20%** (thấp), **5%** (nguy cấp) và **0%** (hết). Chọn theo dõi Phiên hoặc Tuần riêng cho Codex, Claude và Antigravity. |
 | Dự báo hết quota | Ước lượng lúc hết quota và mức cần giảm tốc dựa trên tối đa 30 phút dùng gần nhất. Cần có giờ reset, ít nhất 5 phút dữ liệu cùng kỳ và hai lần giảm quota. |
-| Giờ yên lặng & tổng hợp ngày | Mặc định tắt, tính theo giờ máy và hỗ trợ qua nửa đêm. Hết giờ yên lặng chỉ gửi những cảnh báo còn hiệu lực. |
+| Dư quota tuần | Mặc định tắt. Báo một lần mỗi chu kỳ trên mỗi kênh khi một nguồn còn dư nhiều quota tuần sắp đến hạn cấp lại. |
+| Lịch yên lặng | Mặc định tắt. Một công tắc chung cho cả hai kênh, sau đó chọn chế độ cho từng thứ: **Không im**, **Theo giờ** (giờ bắt đầu và kết thúc riêng) hoặc **Cả ngày**. Tính theo giờ máy. Khoảng qua đêm thuộc về ngày bắt đầu, nên thứ Hai 19:00 đến 09:00 kết thúc vào sáng thứ Ba. Sau một ngày **Cả ngày**, ngày có khoảng qua đêm cũng im từ 00:00 đến giờ kết thúc của nó. **Chép sang ngày khác** áp chế độ và giờ của một ngày cho các ngày được chọn. Cấu hình từ 0.1.7-rc.3 trở về trước được chuyển thành đúng các khoảng im như cũ và chỉ ghi lại khi bạn lưu. |
+| Tổng hợp ngày | Mặc định tắt. Gửi mỗi ngày một lần vào giờ đã chọn và bỏ qua khi đang yên lặng. Hết yên lặng chỉ gửi những cảnh báo còn hiệu lực. |
 | Lịch sử | **Settings → History** lưu 50 lượt gửi gần nhất, gồm cả tin thử và lỗi. |
 
-Mỗi kênh chỉ báo một lần cho từng mức tăng dần trong một chu kỳ. Nếu gửi lỗi, hệ thống thử lại sau 30 phút khi cảnh báo còn đúng; mức nặng hơn được gửi ngay ngoài giờ yên lặng. App cũng báo khi quota vừa được cấp lại.
+Mỗi kênh chỉ báo một lần cho từng mức tăng dần trong một chu kỳ. Nếu gửi lỗi, hệ thống thử lại sau 30 phút khi cảnh báo còn đúng; mức nặng hơn được gửi ngay nếu không đang yên lặng. App cũng báo khi quota vừa được cấp lại.
 
 Để nối Telegram, vào **Settings → Alerts → Manage Telegram bot**, nhập bot token và Chat ID cuộc trò chuyện riêng rồi bấm **Connect**. App kiểm tra đúng chat riêng, lưu token vào **GNOME Keyring** và bật Telegram. Nút **Check connection** kiểm tra kết nối mà không gửi tin, còn **Forget bot** xóa liên kết của Quota Pulse.
 
@@ -105,7 +140,9 @@ Tin báo quota qua Telegram chỉ chứa tên dịch vụ, loại hạn mức, p
 
 ### Dock Widgets
 
-Widget tự căn theo cả 4 cạnh Dock. Với Dock trên/dưới, hai khung Quota và Activity nằm cạnh nhau; với Dock trái/phải, hai khung xếp dọc và mở rộng khi rê chuột. Giữ `Ctrl` kéo một khung sang đầu kia để đổi chỗ.
+Widget tự căn theo cả 4 cạnh Dock. Với Dock trên/dưới, hai khung Quota và Activity nằm cạnh nhau; giữ `Ctrl` kéo một khung sang đầu kia để đổi chỗ. Với Dock trái/phải, kể cả Dock mặc định của Ubuntu, chọn chỗ hiện quota trong **Cài đặt**: **Thanh trên** (mặc định) hiện một số cho mỗi nguồn ghim trên thanh GNOME, **Thanh dưới** hiện một thanh gồm vòng quota, giờ cấp lại và phiên đang chạy, còn **Trong Dock** đặt các vòng quota vào khoảng trống lớn nhất của Dock trên màn hình đã chọn. Vòng trượt và tự ẩn cùng Dock. Hết chỗ thì toàn bộ agent chuyển lên thanh trên, chỉ quay lại khi còn dư thêm 24 px (nhân theo HiDPI). Nếu màn hình đã chọn không có Dock trái/phải, lựa chọn này dùng thanh trên. Chưa chọn giá trị vẫn hiểu là **Thanh trên**.
+
+Trong Dock, vòng ngoài là phiên 5 giờ, vòng trong là tuần. Số nguyên không có dấu phần trăm là hạn mức còn ít nhất, có thêm `W` khi đó là tuần (`WK` trên thanh GNOME). Cả vòng và số theo lựa chọn **Còn/Đã dùng**. Màu riêng nhận diện agent, chấm xanh báo đang chạy, cảnh báo quota luôn kèm `▲` hoặc `!`. Thiếu dữ liệu tuần thì ẩn vòng trong; dữ liệu cũ hoặc thiếu hiện rãnh trống và `—`. Bấm vòng hoặc Enter/Space để bật/tắt cửa sổ app; rê chuột để xem giờ cấp lại và dự báo nếu đã bật xem nhanh. Không kéo vòng và không hiện tên phiên.
 
 - **Quota** hiện phần trăm đã dùng hoặc còn lại và thời điểm cấp lại khi đủ chỗ.
 - **Agent Activity** hiện phiên đang chạy, provider và trạng thái.
@@ -113,20 +150,21 @@ Widget tự căn theo cả 4 cạnh Dock. Với Dock trên/dưới, hai khung Qu
 
 Chọn Graphite Apricot (mặc định), Apricot Warm hoặc Graphite Blue trong **Cài đặt**. [Dock Widgets](extension/README.md)
 
-### Cửa sổ ứng dụng · Compact (490 px) / Full View (854 px)
+### Cửa sổ ứng dụng · Compact (560 px) / Full View (854 px)
 
 <details>
-<summary>Xem giao diện thu gọn (490 px)</summary>
+<summary>Xem giao diện thu gọn (560 px)</summary>
 
-<img src="docs/screenshots/compact-vi.png" width="490" alt="Tổng quan thu gọn xếp hạn mức phiên và tuần theo chiều dọc cho từng nguồn" />
+<img src="docs/screenshots/compact-vi.png" width="560" alt="Tổng quan thu gọn có biểu đồ token ở đầu trang, một thẻ cho mỗi nguồn, hạn mức phiên và tuần cạnh nhau, kèm dòng thời gian phiên" />
 
 </details>
 
-- **Tổng quan** hiển thị quota phiên và tuần, nhịp dùng, dự báo và biểu đồ token 1D/7D. Chuyển sang Full View để xem hai hạn mức cạnh nhau.
+- **Tổng quan** gom cả ba nguồn vào một màn hình, quota phiên và tuần cạnh nhau, kèm giờ cấp lại và dự báo. Bấm vào thẻ để xem Burn, Safe Burn, xu hướng 30 phút và cache. Biểu đồ token 1D/7D và lịch sử tiêu hao luôn mở ở đầu trang.
 - **Cài đặt → Chia sẻ** cho phép chọn một hoặc tất cả nguồn, tin nhắn hoặc JSON và dự báo nếu có. Kiểm tra bản xem trước rồi sao chép vào Chat, Work hoặc Cowork. Bản sao dùng UTC. Nếu dữ liệu cũ, chọn riêng nguồn còn mới hoặc chờ cập nhật.
 - **Bàn giao** giữ bản nháp khi đổi tab. Bật riêng tư sẽ xoá bản nháp khỏi popup. Hãy lưu trước nếu cần.
 - **Activity:** Top 10 phiên gần nhất trong 6 giờ qua từ Codex, Claude, Antigravity Desktop và Antigravity (Orca), đọc tail giới hạn 128 KiB kèm cache `(len, mtime)`, kiểm tra tiến trình qua `/proc`, gom subagent và nút ẩn/hiện preview prompt (`Show prompt preview`).
 - **Reports:** Tổng hợp token và cache từ log nội bộ theo khoảng 1 đến 366 ngày (mặc định 7 ngày gần nhất), dùng chung logic với `quota-pulse report`.
+- **Nền sáng và nền tối:** Nút mặt trời hoặc mặt trăng trên thanh đầu đổi giữa nền sáng và nền tối. **Cài đặt → Chung → Ngôn ngữ và giao diện** còn có lựa chọn **Hệ thống** và hiện chế độ đang chọn ngay trên dòng tiêu đề.
 - **Settings:** Đổi **English / Tiếng Việt** ngay lập tức, chọn theme, kiểu hiển thị, hành vi khi mất focus (`pinned` mặc định giữ Codex + Claude), ngưỡng cảnh báo & cache (`5m / 75% / 40% / 80% / 20%` mặc định + Reset), chu kỳ làm mới và khởi động cùng hệ thống (`systemd --user`).
 
 ![Báo cáo hiển thị lượng token trong 6 giờ và tổng mức dùng 7 ngày theo từng nguồn.](docs/screenshots/reports-vi.png)
@@ -166,7 +204,7 @@ Rà lại thông tin riêng tư và các chỉ dẫn trong trích đoạn hoặc
 |---|---|---|
 | **Codex** | Chạy `codex app-server` cục bộ (không trích xuất token) | Rollout JSONL và `session_index.jsonl` trong `~/.codex/` |
 | **Claude** | Claude Code qua OAuth, dự phòng bằng lịch sử sử dụng của Claude Desktop | Session JSONL và `subagents/` trong `~/.claude/projects/` |
-| **Antigravity** | Chỉ chạy CLI chính thức `agy -p "/usage" --output-format json` | Log trajectory/brain trong `~/.gemini/antigravity/brain` và `~/.config/orca/agy-sessions/*/brain` |
+| **Antigravity** | Chỉ chạy CLI chính thức `agy -p "/usage" --output-format json` | Log trajectory/brain trong `~/.gemini/antigravity/brain`, `~/.gemini/antigravity-cli/brain` và `~/.config/orca/agy-sessions/*/brain` |
 
 Quota Pulse không có tài khoản riêng hay telemetry. Khi có phiên Claude Code, ứng dụng dùng thông tin OAuth cục bộ trong `~/.claude/.credentials.json` (hoặc `$CLAUDE_CONFIG_DIR`) để hỏi `https://api.anthropic.com/api/oauth/usage`. Ứng dụng bỏ qua yêu cầu khi đã đến `expiresAt` và không tự làm mới phiên đăng nhập.
 
@@ -185,7 +223,7 @@ Với Antigravity, app chỉ gọi `AGY_CLI_DISABLE_AUTO_UPDATE=true agy -p "/us
 Giá trị thiếu giữ nguyên là `No data`, không ép thành `0%`, và dữ liệu cũ quá `refreshIntervalSec * 2 + 60` giây không được hiện như dữ liệu mới.
 
 Giới hạn hiện tại:
-- Kiểm tra tiến trình qua `/proc` lọc theo UID hiện tại và tên file chạy (`codex`, `claude`, `claude-desktop`, `agy`, `antigravity`), nên trạng thái sống tính **theo từng provider** chứ không theo từng phiên riêng lẻ.
+- Kiểm tra tiến trình qua `/proc` lọc theo UID hiện tại và tên file chạy (`codex`, `claude`, `claude-desktop`, `agy`, `antigravity`), nên trạng thái sống của Codex và Antigravity tính **theo từng provider**. Với Claude Code, app đọc thêm `~/.claude/sessions/<pid>.json`, đối chiếu PID và giờ khởi động tiến trình để biết trạng thái **từng phiên**. Khi không có file này, app dùng lại cách kiểm tra theo provider.
 - Duyệt thư mục giới hạn tối đa 20.000 file để tránh chậm máy.
 
 ---
