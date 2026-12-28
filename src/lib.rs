@@ -1,11 +1,15 @@
 pub mod activity;
 pub mod agent;
+pub mod agent_hook;
 pub mod alerts;
 pub mod brief;
 pub mod handoff;
 pub mod history;
+pub mod hooks;
+pub mod priority;
 pub mod providers;
 pub mod reports;
+pub mod weekly;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -128,6 +132,10 @@ pub struct AppSettings {
     pub appearance: String,
     pub dock_density: String,
     pub dock_monitor: String,
+    /// Dạng hiển thị khi Dock ở cạnh trái hoặc phải: `dock`, `top` hoặc `bottom`.
+    /// Bỏ trống khi người dùng chưa chọn, để đổi được mặc định ở bản sau.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub side_dock: Option<String>,
     pub sync_dock_theme: bool,
     pub hover_preview: bool,
     pub privacy_mode: bool,
@@ -159,6 +167,7 @@ impl Default for AppSettings {
             appearance: "dark".into(),
             dock_density: "auto".into(),
             dock_monitor: "primary".into(),
+            side_dock: None,
             sync_dock_theme: false,
             hover_preview: true,
             privacy_mode: false,
@@ -213,6 +222,9 @@ impl AppSettings {
         {
             self.dock_monitor = "primary".into();
         }
+        self.side_dock = self
+            .side_dock
+            .filter(|v| matches!(v.as_str(), "dock" | "top" | "bottom"));
         if !matches!(self.usage_display.as_str(), "left" | "used") {
             self.usage_display = "left".into();
         }
@@ -346,8 +358,11 @@ pub fn publish(snapshot: &Snapshot) -> std::io::Result<()> {
     Ok(())
 }
 pub fn read_snapshot() -> Option<Snapshot> {
+    read_snapshot_at(&snapshot_path())
+}
+pub fn read_snapshot_at(path: &std::path::Path) -> Option<Snapshot> {
     use std::io::Read;
-    let file = std::fs::File::open(snapshot_path()).ok()?;
+    let file = std::fs::File::open(path).ok()?;
     if file.metadata().ok()?.len() > 1024 * 1024 {
         return None;
     }

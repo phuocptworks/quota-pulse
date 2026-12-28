@@ -565,6 +565,51 @@ fn live_providers() -> HashSet<&'static str> {
     live
 }
 
+/// Trạng thái từng phiên Claude Code đang mở: mã phiên → đang bận.
+/// Claude Code ghi `sessions/<pid>.json` nhưng không xóa khi bị tắt đột ngột, nên chỉ tin
+/// mục có PID còn sống và đúng thời điểm khởi động. Trả None khi không có mục nào tin được.
+fn claude_registry(dir: &Path, proc_root: &Path) -> Option<HashMap<String, bool>> {
+    let mut open = HashMap::new();
+    for entry in fs::read_dir(dir).ok()?.flatten() {
+        let path = entry.path();
+        if path.extension().is_none_or(|e| e != "json")
+            || !entry.metadata().is_ok_and(|m| m.is_file() && m.len() <= 65_536)
+        {
+            continue;
+        }
+        let Some(v) = fs::read(&path)
+            .ok()
+            .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
+        else {
+            continue;
+        };
+        let (Some(pid), Some(id), Some(start), Some(status)) = (
+            v["pid"].as_u64(),
+            v["sessionId"].as_str(),
+            v["procStart"].as_str(),
+            v["status"].as_str(),
+        ) else {
+            continue;
+        };
+        // Tên tiến trình có thể chứa dấu ngoặc và khoảng trắng nên cắt sau dấu ")" cuối.
+        let stat = fs::read_to_string(proc_root.join(pid.to_string()).join("stat")).ok();
+        let alive = stat
+            .as_deref()
+            .and_then(|s| s.rsplit_once(')'))
+            .and_then(|(_, rest)| {
+                let mut fields = rest.split_whitespace();
+                let state = fields.next()?;
+                let started = fields.nth(18)?;
+                (!matches!(state, "Z" | "X" | "x") && started == start).then_some(())
+            })
+            .is_some();
+        if alive {
+            *open.entry(id.to_owned()).or_insert(false) |= status == "busy";
+        }
+    }
+    (!open.is_empty()).then_some(open)
+}
+
 fn collect_recent_files(
     roots: &[PathBuf],
     only_transcript: bool,
@@ -631,10 +676,11 @@ pub fn collect_recent_sessions_for_home(
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".codex"))
         .join("sessions");
-    let claude_root = std::env::var_os("CLAUDE_CONFIG_DIR")
+    let claude_dir = std::env::var_os("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".claude"))
-        .join("projects");
+        .unwrap_or_else(|| home.join(".claude"));
+    let claude_open = claude_registry(&claude_dir.join("sessions"), Path::new("/proc"));
+    let claude_root = claude_dir.join("projects");
     let anti_roots = antigravity_roots(home);
 
     let sources: [(&str, Vec<PathBuf>, bool); 3] = [
@@ -682,10 +728,23 @@ pub fn collect_recent_sessions_for_home(
             continue;
         }
         let idle = now.signed_duration_since(updated).num_seconds().max(0) as u64;
-        let is_live = live.contains(provider.as_str());
+        let recent = idle < BUSY_WINDOW_SECS;
+        let provider_live = live.contains(provider.as_str());
+        let (is_live, busy) = match claude_open.as_ref().filter(|_| provider == "claude") {
+            Some(open) => match open.get(&parsed.session_id) {
+                Some(&busy) => (true, busy),
+                // Phiên vừa ghi log có thể thuộc bản Claude Code chưa có sổ phiên.
+                None => (provider_live && recent, recent),
+            },
+            None => (provider_live, recent),
+        };
+        // Metadata có thể làm mới mtime của một phiên đã lâu không có lượt nào.
+        if idle > RECENT_WINDOW_SECS && !busy {
+            continue;
+        }
         let cold_risk = idle > COLD_RISK_SECS;
 
-        let (status, step) = if is_live && idle < BUSY_WINDOW_SECS {
+        let (status, step) = if is_live && busy {
             ("working".to_owned(), "Working".to_owned())
         } else if is_live && cold_risk {
             ("cold_risk".to_owned(), "Waiting for next prompt".to_owned())
@@ -799,6 +858,107 @@ mod completion_tests {
         ] {
             assert!(turn_finished(provider, &finished));
             assert!(!turn_finished(provider, &pending));
+        }
+    }
+}
+
+#[cfg(test)]
+mod registry_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn own_start() -> String {
+        let stat = fs::read_to_string("/proc/self/stat").unwrap();
+        stat.rsplit_once(')').unwrap().1.split_whitespace().nth(19).unwrap().to_owned()
+    }
+    fn entry(dir: &Path, file: &str, id: &str, pid: u32, start: &str, status: &str) {
+        fs::create_dir_all(dir).unwrap();
+        let v = json!({"pid":pid,"sessionId":id,"procStart":start,"status":status});
+        fs::write(dir.join(file), v.to_string()).unwrap();
+    }
+
+    #[test]
+    fn stale_or_reused_pids_are_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let (me, start) = (std::process::id(), own_start());
+        entry(dir.path(), "1.json", "reused", me, "1", "busy");
+        entry(dir.path(), "2.json", "dead", u32::MAX, &start, "busy");
+        fs::write(dir.path().join("3.json"), "{").unwrap();
+        fs::write(dir.path().join("4.key"), "x").unwrap();
+        assert!(claude_registry(dir.path(), Path::new("/proc")).is_none());
+        assert!(claude_registry(&dir.path().join("none"), Path::new("/proc")).is_none());
+        entry(dir.path(), "5.json", "open", me, &start, "idle");
+        let open = claude_registry(dir.path(), Path::new("/proc")).unwrap();
+        assert_eq!(open, HashMap::from([("open".to_owned(), false)]));
+    }
+
+    #[test]
+    fn process_names_with_brackets_are_parsed() {
+        let dir = tempfile::tempdir().unwrap();
+        let proc_root = dir.path().join("proc");
+        fs::create_dir_all(proc_root.join("7")).unwrap();
+        let rest = (3..=52).map(|n| n.to_string()).collect::<Vec<_>>().join(" ");
+        fs::write(proc_root.join("7/stat"), format!("7 (a) b (c) {rest}")).unwrap();
+        entry(&dir.path().join("s"), "7.json", "a", 7, "22", "busy");
+        let open = claude_registry(&dir.path().join("s"), &proc_root).unwrap();
+        assert!(open["a"]);
+    }
+
+    #[test]
+    fn zombie_and_dead_processes_are_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let proc_root = dir.path().join("proc");
+        let tail = (4..=52).map(|n| n.to_string()).collect::<Vec<_>>().join(" ");
+        for (pid, state, id) in [(11, "Z", "zombie"), (12, "X", "dead"), (13, "x", "dead_lower")] {
+            fs::create_dir_all(proc_root.join(pid.to_string())).unwrap();
+            fs::write(
+                proc_root.join(format!("{pid}/stat")),
+                format!("{pid} (claude) {state} {tail}"),
+            )
+            .unwrap();
+            entry(&dir.path().join("s"), &format!("{pid}.json"), id, pid, "22", "busy");
+        }
+        assert!(claude_registry(&dir.path().join("s"), &proc_root).is_none());
+
+        fs::create_dir_all(proc_root.join("14")).unwrap();
+        fs::write(proc_root.join("14/stat"), format!("14 (claude) S {tail}")).unwrap();
+        entry(&dir.path().join("s"), "14.json", "alive", 14, "22", "busy");
+        let open = claude_registry(&dir.path().join("s"), &proc_root).unwrap();
+        assert_eq!(open, HashMap::from([("alive".to_owned(), true)]));
+    }
+
+    #[test]
+    fn each_claude_session_gets_its_own_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let now = Utc::now();
+        let logs = home.join(".claude/projects/p");
+        fs::create_dir_all(&logs).unwrap();
+        for (id, ago) in [("busy", 200), ("idle", 5), ("cold", 900), ("closed", 60), ("older", 5), ("stale", 30_000)] {
+            let at = (now - chrono::Duration::seconds(ago)).to_rfc3339();
+            let v = json!({"timestamp":at,"type":"assistant","sessionId":id,"message":{"model":"claude-x"}});
+            fs::write(logs.join(format!("{id}.jsonl")), v.to_string() + "\n").unwrap();
+        }
+        let live = HashSet::from(["claude"]);
+        let status = || -> HashMap<String, String> {
+            collect_recent_sessions_for_home(home, now, &live)
+                .into_iter()
+                .map(|s| (s.id["claude:".len()..].to_owned(), s.status))
+                .collect()
+        };
+        // Chưa có sổ phiên: giữ cách suy đoán theo tiến trình như trước.
+        let before = status();
+        assert_eq!((before["busy"].as_str(), before["closed"].as_str()), ("idle", "idle"));
+
+        let reg = home.join(".claude/sessions");
+        for (n, id, st) in [("1", "busy", "busy"), ("2", "idle", "idle"), ("3", "cold", "idle")] {
+            entry(&reg, &format!("{n}.json"), id, std::process::id(), &own_start(), st);
+        }
+        let after = status();
+        assert!(!after.contains_key("stale"));
+        for (id, want) in [("busy", "working"), ("idle", "idle"), ("cold", "cold_risk"),
+                           ("closed", "completed"), ("older", "working")] {
+            assert_eq!(after[id], want, "{id}");
         }
     }
 }

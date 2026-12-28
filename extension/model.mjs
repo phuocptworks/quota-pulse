@@ -85,6 +85,8 @@ export function normalizeSettings(raw = {}) {
         theme,
         appearance: s.appearance,
         dockDensity: ['full', 'compact', 'minimal'].includes(s.dockDensity) ? s.dockDensity : 'auto',
+        // Bỏ trống khi người dùng chưa chọn, để đổi được mặc định ở bản sau.
+        ...(['dock', 'top', 'bottom'].includes(s.sideDock) ? {sideDock: s.sideDock} : {}),
         dockMonitor: s.dockMonitor === 'focus' || (typeof s.dockMonitor === 'string' &&
             /^[1-9]\d{0,2}$/.test(s.dockMonitor) && Number(s.dockMonitor) <= 255) ? s.dockMonitor : 'primary',
         hoverPreview: s.hoverPreview !== false,
@@ -223,57 +225,51 @@ export function dockOnMonitor(box, monitor, edge) {
         : box.y1 >= monitor.y - 2 && box.y2 <= monitor.y + monitor.height + 2;
 }
 
-// Dùng chung một trục dọc theo Dock. Với Dock đứng, left/right trong cấu hình
-// lần lượt là đầu trên/dưới. Chỉ đổi sang tọa độ màn hình khi đặt actor.
+// Dock trái/phải không có chỗ hai đầu cho chữ nằm ngang, nên luôn dùng một hàng ở đáy.
 export function slotsForDock(monitor, dockBox, options = {}) {
     const area = options.workArea ?? monitor;
     const edge = dockBox ? options.edge ?? 'bottom' : 'bottom';
-    const vertical = edge === 'left' || edge === 'right';
-    const leading = edge === 'top' || edge === 'left';
-    const margin = vertical ? 8 : EDGE_MARGIN;
-    const start = (vertical ? Math.max(area.y, options.panelBottom ?? monitor.y) : area.x) + margin;
-    const end = (vertical ? area.y + area.height : area.x + area.width) - margin;
+    const start = area.x + EDGE_MARGIN;
+    const end = area.x + area.width - EDGE_MARGIN;
     const middle = Math.round((start + end) / 2);
-    const first = dockBox ? (vertical ? dockBox.y1 : dockBox.x1) : middle;
-    const last = dockBox ? (vertical ? dockBox.y2 : dockBox.x2) : middle;
+    const first = dockBox?.x1 ?? middle;
+    const last = dockBox?.x2 ?? middle;
     const left = {start, end: Math.max(start, Math.min(end, first - DOCK_GAP))};
     const right = {start: Math.min(end, Math.max(start, last + DOCK_GAP)), end};
-    const minLength = vertical ? 40 : MIN_WIDTH;
-    const areaStart = vertical ? area.x : area.y;
-    const areaEnd = areaStart + (vertical ? area.width : area.height);
-    const near = vertical ? dockBox?.x1 : dockBox?.y1;
-    const far = vertical ? dockBox?.x2 : dockBox?.y2;
+    const areaEnd = area.y + area.height;
 
-    // Khi không đủ chỗ ở cả hai đầu, chừa chỗ cho Dock (kể cả khi tự ẩn)
-    // và các nút cửa sổ. Meta.Rectangle có thuộc tính không sao chép được bằng spread.
-    if ((vertical || edge === 'top') && Math.max(slotWidth(left), slotWidth(right)) < minLength) {
-        const x1 = edge === 'left' ? Math.max(area.x, far) : area.x;
-        const x2 = edge === 'right' ? Math.min(area.x + area.width, near) : area.x + area.width;
+    // Chừa chỗ cho Dock (kể cả khi tự ẩn) và các nút cửa sổ.
+    // Meta.Rectangle có thuộc tính không sao chép được bằng spread.
+    if (edge === 'left' || edge === 'right' ||
+        (edge === 'top' && Math.max(slotWidth(left), slotWidth(right)) < MIN_WIDTH)) {
+        const x1 = edge === 'left' ? Math.max(area.x, dockBox.x2) : area.x;
+        const x2 = edge === 'right' ? Math.min(area.x + area.width, dockBox.x1) : area.x + area.width;
         const width = Math.min(1100, x2 - x1);
         const x = Math.round((x1 + x2 - width) / 2);
         const row = slotsForDock(monitor, null, {minHeight: options.minHeight,
             workArea: {x, y: area.y, width, height: area.height}});
         if (edge === 'top') {
             row.edge = edge;
-            row.y = row.fallbackY = Math.max(area.y, far) + DOCK_GAP;
+            row.y = row.fallbackY = Math.max(area.y, dockBox.y2) + DOCK_GAP;
         }
         return row;
     }
 
-    const minH = vertical ? 44 : Math.max(44, Math.round(options.minHeight ?? 44));
+    const near = dockBox?.y1;
+    const far = dockBox?.y2;
+    const minH = Math.max(44, Math.round(options.minHeight ?? 44));
     const maxH = Math.max(minH, Math.round(options.maxHeight ?? 96));
-    const gap = !dockBox ? 0 : leading ? areaStart - far : near - areaEnd;
+    const gap = !dockBox ? 0 : edge === 'top' ? area.y - far : near - areaEnd;
     const inset = gap >= 0 ? Math.max(0, WINDOW_GAP - gap) : 0;
     const height = Math.max(minH, Math.min(maxH, dockBox ? far - near - 2 * inset : 52));
     const center = dockBox ? (near + far) / 2 : areaEnd - height / 2 - EDGE_MARGIN;
-    const minY = !dockBox ? areaStart : vertical ? monitor.x :
+    const minY = !dockBox ? area.y :
         edge === 'top' ? Math.max(monitor.y, options.panelBottom ?? monitor.y) : monitor.y;
-    const maxY = (!dockBox ? areaEnd - EDGE_MARGIN :
-        vertical ? monitor.x + monitor.width : monitor.y + monitor.height) - height;
+    const maxY = (!dockBox ? areaEnd - EDGE_MARGIN : monitor.y + monitor.height) - height;
     const y = Math.max(minY, Math.min(maxY, Math.round(center - height / 2)));
-    const fallbackY = leading ? Math.max(areaStart, far) + DOCK_GAP :
-        Math.max(areaStart + EDGE_MARGIN, Math.round((near ?? areaEnd) - DOCK_GAP - height));
-    return {edge, vertical, left, right, minLength, height, y, fallbackY, middle};
+    const fallbackY = edge === 'top' ? Math.max(area.y, far) + DOCK_GAP :
+        Math.max(area.y + EDGE_MARGIN, Math.round((near ?? areaEnd) - DOCK_GAP - height));
+    return {edge, left, right, height, y, fallbackY, middle};
 }
 
 function slotWidth(slot) {
@@ -282,17 +278,14 @@ function slotWidth(slot) {
 
 export function placementForSide(slots, side, preferredWidth = MAX_WIDTH) {
     const other = side === 'left' ? 'right' : 'left';
-    if (slotWidth(slots[side]) < slots.minLength && slotWidth(slots[other]) >= slots.minLength)
+    if (slotWidth(slots[side]) < MIN_WIDTH && slotWidth(slots[other]) >= MIN_WIDTH)
         side = other;
 
     const slot = slots[side];
     const avail = Math.floor(slotWidth(slot));
-    if (avail >= slots.minLength) {
-        const length = Math.min(preferredWidth, avail, slots.vertical ? 160 : MAX_WIDTH);
-        const offset = side === 'left' ? slot.end - length : slot.start;
-        return slots.vertical
-            ? {x: slots.y, y: offset, width: slots.height, height: length, side}
-            : {x: offset, y: slots.y, width: length, height: slots.height, side};
+    if (avail >= MIN_WIDTH) {
+        const width = Math.min(preferredWidth, avail, MAX_WIDTH);
+        return {x: side === 'left' ? slot.end - width : slot.start, y: slots.y, width, height: slots.height, side};
     }
 
     const width = Math.min(420, preferredWidth, Math.max(1, slots.right.end - slots.left.start));
@@ -301,13 +294,11 @@ export function placementForSide(slots, side, preferredWidth = MAX_WIDTH) {
 }
 
 export function splitPlacements(slots, quotaSide = 'left', quotaDesiredWidth = MAX_WIDTH) {
-    const quota = placementForSide(slots, quotaSide, Math.max(slots.minLength, quotaDesiredWidth));
+    const quota = placementForSide(slots, quotaSide, Math.max(MIN_WIDTH, quotaDesiredWidth));
     const side = quota.side === 'left' ? 'right' : 'left';
     const avail = slotWidth(slots[side]);
     let aux = null;
-    if (slots.vertical && avail >= slots.minLength) {
-        aux = placementForSide(slots, side);
-    } else if (!slots.vertical && avail >= 190 && quota.y === slots.y) {
+    if (avail >= 190 && quota.y === slots.y) {
         const width = Math.min(AUX_MAX_WIDTH, avail);
         const x = side === 'left' ? slots.left.end - width : slots.right.start;
         aux = {x, y: slots.y, width, height: slots.height, side};
@@ -317,22 +308,24 @@ export function splitPlacements(slots, quotaSide = 'left', quotaDesiredWidth = M
 
 export function collapsedPlacement(slots, side) {
     const box = placementForSide(slots, side, 120);
-    if (slots.vertical)
-        return {...box, width: 4, x: slots.edge === 'left' ? box.x : box.x + box.width - 4};
     return {...box, height: 4, y: slots.edge === 'top' ? box.y : box.y + box.height - 4};
 }
 
+// Một thanh nằm giữa hàng đáy, dùng khi Dock ở cạnh trái hoặc phải.
+export function barPlacement(slots, width, height = slots.height) {
+    const w = Math.min(Math.ceil(width), slots.right.end - slots.left.start);
+    return {x: Math.round(slots.middle - w / 2), y: slots.y + slots.height - height, width: w, height};
+}
+
 export function sideAtPoint(slots, x, y) {
-    const along = slots.vertical ? y : x;
-    const across = slots.vertical ? x : y;
-    if (!slots.vertical && across >= slots.fallbackY && across <= slots.fallbackY + slots.height &&
-        along >= slots.left.start && along <= slots.right.end)
-        return along < slots.middle ? 'left' : 'right';
-    if (across < slots.y - 44 || across > slots.y + slots.height + 44)
+    if (y >= slots.fallbackY && y <= slots.fallbackY + slots.height &&
+        x >= slots.left.start && x <= slots.right.end)
+        return x < slots.middle ? 'left' : 'right';
+    if (y < slots.y - 44 || y > slots.y + slots.height + 44)
         return null;
     for (const side of ['left', 'right']) {
         const slot = slots[side];
-        if (along >= slot.start && along <= slot.end) return side;
+        if (x >= slot.start && x <= slot.end) return side;
     }
     return null;
 }
@@ -349,6 +342,60 @@ export function focusState(previous, provider, popup = false, effectiveFocus = n
     };
 }
 
+// Dạng cho Dock trái/phải; khả năng chứa vòng được kiểm tra riêng từ allocation.
+export function sideForm(edge, settings) {
+    if (edge !== 'left' && edge !== 'right') return '';
+    if (settings.sideDock === 'dock') return 'rings';
+    return settings.sideDock === 'bottom' ? 'bottom' : 'top';
+}
+
+// Các hộp cùng hệ tọa độ của dash, tính bằng px vật lý; iconSize là px logic.
+// Không dùng chiều cao nhóm vòng làm đầu vào: nhóm không thể tự chiếm chỗ rồi tự đẩy mình ra.
+export function dockRingGeometry({background, items = [], showApps = null, iconSize,
+    scaleFactor = 1, agentCount, ringsShown = false}) {
+    const valid = b => b && [b.x1, b.x2, b.y1, b.y2].every(Number.isFinite)
+        && b.x2 > b.x1 && b.y2 > b.y1;
+    if (!valid(background) || !Array.isArray(items) || !items.every(valid) ||
+        (showApps !== null && !valid(showApps)) || !Number.isFinite(iconSize) || iconSize <= 0 ||
+        !Number.isFinite(scaleFactor) || scaleFactor <= 0 || !Number.isInteger(agentCount) || agentCount < 1)
+        return null;
+    const {x1, x2, y1, y2} = background;
+    const occupied = [...items, ...(showApps ? [showApps] : [])]
+        .filter(b => b.x1 < x2 && b.x2 > x1 && b.y1 < y2 && b.y2 > y1)
+        .map(b => [Math.max(y1, b.y1), Math.min(y2, b.y2)])
+        .sort((a, b) => a[0] - b[0]);
+    let end = y1;
+    let gap = [y1, y1];
+    for (const [start, stop] of [...occupied, [y2, y2]]) {
+        // Bằng nhau thì lấy khoảng dưới, ổn định khi các icon nằm giữa Dock.
+        if (start - end >= gap[1] - gap[0]) gap = [end, start];
+        end = Math.max(end, stop);
+    }
+    const margin = 12 * scaleFactor;
+    const spacing = 8 * scaleFactor;
+    const codeHeight = 14 * scaleFactor;
+    const minimum = 36 * scaleFactor;
+    const target = Math.min(x2 - x1, Math.max(36, Math.min(48, iconSize)) * scaleFactor);
+    const spare = ringsShown ? 0 : 24 * scaleFactor;
+    const available = gap[1] - gap[0] - 2 * margin - spare;
+    const heightFor = (size, codes) => agentCount * (size + (codes ? codeHeight : 0))
+        + (agentCount - 1) * spacing;
+    if (target < minimum || heightFor(minimum, false) > available) return null;
+    const showCodes = heightFor(target, true) <= available;
+    const ringSize = showCodes ? target : Math.min(target,
+        Math.floor((available - (agentCount - 1) * spacing) / agentCount));
+    const height = heightFor(ringSize, showCodes);
+    return {x: x1 + (x2 - x1 - ringSize) / 2, y: gap[1] - margin - height,
+        width: ringSize, height, ringSize, showCodes, codeHeight, spacing};
+}
+
+// Danh sách không đổi theo app đang mở, để các biểu tượng cạnh nó đứng yên.
+export function sideProviders(focus, lastProvider, settings) {
+    if (settings.unfocusMode === 'last') return visibleProviders(null, lastProvider, settings);
+    if (settings.unfocusMode === 'collapse' && !focus) return [];
+    return visibleProviders(null, null, {...settings, unfocusMode: 'pinned'});
+}
+
 export function pacingFraction(windowId, resetsAt, usageDisplay = 'left', nowMs = Date.now()) {
     const resetMs = Date.parse(resetsAt ?? '');
     if (!Number.isFinite(resetMs) || resetMs <= nowMs) return null;
@@ -358,12 +405,18 @@ export function pacingFraction(windowId, resetsAt, usageDisplay = 'left', nowMs 
     return usageDisplay === 'used' ? (1 - remainingRatio) * 100 : remainingRatio * 100;
 }
 
-export function formatReset(resetsAt, mode = 'countdown', nowMs = Date.now()) {
+export function formatReset(resetsAt, mode = 'countdown', nowMs = Date.now(), windowId = null, language = 'en') {
     const resetMs = Date.parse(resetsAt ?? '');
-    if (!Number.isFinite(resetMs) || resetMs <= 86400000) return '';
+    if (!Number.isFinite(resetMs) || resetMs <= 86400000 || (windowId && resetMs <= nowMs)) return '';
     if (mode === 'clock') {
         const d = new Date(resetMs);
-        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        const clock = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        if (windowId !== 'weekly') return clock;
+        if (resetMs - nowMs > (6 * 24 + 23) * 3600000)
+            return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} ${clock}`;
+        const days = language === 'vi' ? ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7']
+            : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+        return `${days[d.getDay()]} ${clock}`;
     }
     const totalMin = Math.max(0, Math.ceil((resetMs - nowMs) / 60000));
     const days = Math.floor(totalMin / 1440);
@@ -514,11 +567,14 @@ export function tempRows(activity = {}) {
     ];
 }
 
+function dockAlertsOn(id, limit, alerts) {
+    return alerts?.dock !== false &&
+        !(Array.isArray(alerts?.windows) && !alerts.windows.includes(`${id}/${limit.id}`));
+}
+
 // Dùng quota còn lại kể cả khi widget đang hiển thị phần trăm đã dùng.
 export function quotaTone(id, limit, alerts, fallbackLow = 20) {
-    const key = id + '/' + limit.id;
-    if (alerts?.dock === false || (Array.isArray(alerts?.windows) && !alerts.windows.includes(key)))
-        return '';
+    if (!dockAlertsOn(id, limit, alerts)) return '';
     const low = alerts?.low ?? fallbackLow;
     const critical = alerts?.critical ?? Math.min(5, low);
     if (limit.percentRemaining <= critical) return 'qw-pct-crit';
@@ -534,7 +590,7 @@ export function widgetMonitor(choice, primary, focused, count) {
 export function densityTiers(choice, height) {
     if (height < 46 || choice === 'minimal') return ['minimal'];
     return choice === 'compact' || (choice === 'auto' && height < 52)
-        ? ['compact', 'minimal'] : ['full', 'compact', 'minimal'];
+        ? ['compact-reset', 'compact', 'minimal'] : ['full', 'compact-reset', 'compact', 'minimal'];
 }
 
 export function dockPalette(color) {
@@ -555,6 +611,67 @@ export function previewPosition(area, box, edge, width, height) {
         : edge === 'top' ? box.y + box.height + 8 : box.y - height - 8;
     return [Math.round(Math.max(area.x, Math.min(x, area.x + area.width - width))),
         Math.round(Math.max(area.y, Math.min(y, area.y + area.height - height)))];
+}
+
+// Tránh báo hết hoặc đầy khi quota thực tế chưa chạm biên.
+export function dockPercent(remaining, usageDisplay = 'left') {
+    const rem = Math.max(0, Math.min(100, remaining));
+    const value = usageDisplay === 'used' ? 100 - rem : rem;
+    return value === 0 || value === 100 ? value : Math.max(1, Math.min(99, Math.round(value)));
+}
+
+export function dockQuotaLabel(remaining, settings, bare = false) {
+    const value = dockPercent(remaining, settings.usageDisplay);
+    const word = settings.usageDisplay === 'used' ? (settings.language === 'vi' ? 'đã dùng' : 'used')
+        : (settings.language === 'vi' ? 'còn' : 'left');
+    return `${value}%${bare ? '' : ' ' + word}`;
+}
+
+export function dockWindows(provider) {
+    if (provider?.stale || provider?.error) return [];
+    return (Array.isArray(provider?.windows) ? provider.windows : [])
+        .filter(w => ['session', 'weekly'].includes(w?.id)
+            && Number.isFinite(w.percentRemaining) && w.percentRemaining >= 0 && w.percentRemaining <= 100)
+        .sort((a, b) => (a.id === 'session' ? 0 : 1) - (b.id === 'session' ? 0 : 1));
+}
+
+// Trạng thái chung cho thanh trên, thanh đáy và menu, để cùng một số có cùng màu và ý nghĩa.
+// `tight` là hạn mức còn ít nhất; bằng nhau thì lấy phiên 5 giờ.
+export function quotaState(id, provider, settings, alerts, now = Date.now()) {
+    const sampled = Date.parse(provider?.quotaSampledAt);
+    const fresh = provider?.quotaSampledAt == null || (sampled <= now &&
+        now - sampled <= (provider.quotaSource === 'desktop' ? 1200000 : 480000));
+    const windows = !fresh ? [] : dockWindows(provider)
+        .filter(w => !w.resetsAt || Date.parse(w.resetsAt) > now)
+        .map(w => {
+            const end = provider.activity?.tempMetrics?.quotaTrends?.[w.id]?.depletesAt * 1000;
+            const depletes = w.percentRemaining > 0 && end >= now && end < Date.parse(w.resetsAt) ? end : null;
+            const tone = quotaTone(id, w, alerts, settings.lowQuotaPercent) ||
+                (depletes && alerts?.forecast !== false && dockAlertsOn(id, w, alerts) ? 'qw-pct-warn' : '');
+            return {...w, depletes, tone, mark: tone === 'qw-pct-crit' ? '!' : tone ? '▲' : ''};
+        });
+    const tight = windows.reduce((a, b) => !a || b.percentRemaining < a.percentRemaining ? b : a, null);
+    return {id, name: providerName(id), windows, tight};
+}
+
+// Câu đọc cho trình đọc màn hình: luôn nêu đủ hạn mức và còn/đã dùng, kể cả khi phần nhìn thấy đã rút gọn.
+export function spokenQuota({name, tight}, running, settings) {
+    const vi = settings.language === 'vi';
+    const quota = tight ? `${tight.id === 'weekly' ? (vi ? 'tuần' : 'weekly') : (vi ? 'phiên 5 giờ' : '5-hour')} ` +
+        dockQuotaLabel(tight.percentRemaining, settings) : (vi ? 'chưa có số liệu mới' : 'no fresh data');
+    return `${name} ${quota}${running ? (vi ? ', đang chạy' : ', running') : ''}`;
+}
+
+export function isRunning(id, sessions) {
+    return Array.isArray(sessions) && sessions.some(s => s?.provider === id && s.status === 'working');
+}
+
+export function dockCaption(limit, tier, settings, now = Date.now()) {
+    const name = limit.id === 'session' ? '5H' : tier === 'full'
+        ? (settings.language === 'vi' ? 'Tuần' : 'Week') : 'WK';
+    const reset = tier === 'compact' ? ''
+        : formatReset(limit.resetsAt, settings.resetDisplay, now, limit.id, settings.language);
+    return reset ? `${name} ${reset}` : name;
 }
 
 export function quotaLabel(remaining, settings) {

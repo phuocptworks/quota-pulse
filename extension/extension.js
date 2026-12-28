@@ -1,7 +1,9 @@
 import {QuickActions} from './quick.mjs';
+import {quotaRing, quotaTrack} from './draw.mjs';
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
@@ -12,11 +14,16 @@ import {
     DEFAULT_SETTINGS,
     densityTiers,
     dockPalette,
+    dockRingGeometry,
     previewPosition,
     quotaPreview,
-    quotaLabel,
+    dockPercent,
+    dockQuotaLabel,
+    dockWindows,
+    dockCaption,
     widgetMonitor,
     adaptiveBorderRadius,
+    barPlacement,
     collapsedPlacement,
     compactSessionActivity,
     compactTempLines,
@@ -24,19 +31,23 @@ import {
     dockOnMonitor,
     fitMinimal,
     focusState,
-    formatCompactTokens,
     formatReset,
     isPopupWindow,
+    isRunning,
     normalizeSettings,
     pacingFraction,
     placementForSide,
     providerForWindow,
     quotasFromSnapshot,
+    quotaState,
     quotaTone,
     sideAtPoint,
+    sideForm,
+    sideProviders,
     snapshotIsFresh,
     slotsForDock,
     splitPlacements,
+    spokenQuota,
     topDockInset,
     visibleProviders,
 } from './model.mjs';
@@ -65,6 +76,8 @@ const DOCK_EDGES = {
 };
 
 const DRAG_THRESHOLD = 8;
+const ACTOR_ADDED = GObject.signal_lookup('child-added', Clutter.Actor.$gtype) ? 'child-added' : 'actor-added';
+const ACTOR_REMOVED = ACTOR_ADDED === 'child-added' ? 'child-removed' : 'actor-removed';
 
 function label(text, styleClass) {
     const actor = new St.Label({text, style_class: styleClass, y_align: Clutter.ActorAlign.CENTER});
@@ -72,8 +85,41 @@ function label(text, styleClass) {
     return actor;
 }
 
+// Kích thước ưa thích bằng 0 để không đổi cỡ Dock/icon. Hộp cấp phát chỉ ôm
+// nhóm vòng: DND dùng PickMode.ALL nên cả actor không reactive cũng bị chọn.
+const DockRings = GObject.registerClass(class DockRings extends St.Widget {
+    _init() {
+        super._init({x_expand: true, y_expand: true, clip_to_allocation: true});
+        this.group = new St.BoxLayout({vertical: true, reactive: true, track_hover: true});
+        this.add_child(this.group);
+    }
+
+    vfunc_get_preferred_width() { return [0, 0]; }
+    vfunc_get_preferred_height() { return [0, 0]; }
+
+    setGeometry(geometry) {
+        const signature = JSON.stringify(geometry);
+        if (signature === this._signature) return;
+        this._signature = signature;
+        this.geometry = geometry;
+        this.queue_relayout();
+    }
+
+    vfunc_allocate(box) {
+        const g = this.geometry ?? {x: 0, y: 0, width: 0, height: 0};
+        this.set_allocation(new Clutter.ActorBox({
+            x1: box.x1 + g.x, y1: box.y1 + g.y,
+            x2: box.x1 + g.x + g.width, y2: box.y1 + g.y + g.height,
+        }));
+        this.group.allocate(new Clutter.ActorBox({
+            x1: 0, y1: 0, x2: g.width, y2: g.height,
+        }));
+    }
+});
+
 export default class QuotaWidgetDock extends Extension {
     enable() {
+        this._disabling = false;
         this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
         try { Gio.Subprocess.new(['/usr/bin/quota-pulse', '--start-producer'], Gio.SubprocessFlags.NONE); }
         catch (_error) { console.error('Quota Pulse: không khởi động được producer'); }
@@ -92,11 +138,7 @@ export default class QuotaWidgetDock extends Extension {
         this._quotas = new Map();
         this._recentSessions = [];
         this._slots = null;
-        this._quotaCompact = this._auxCompact = 0;
-        for (const actor of [this._indicator, this._auxIndicator])
-            actor.connect('notify::hover', () => {
-                if (this._slots?.vertical) this._queuePlacement();
-            });
+        this._form = '';
         this._preview = null;
         this._previewDelay = 0;
         this._indicator.connect('notify::hover', () => this._schedulePreview());
@@ -109,6 +151,9 @@ export default class QuotaWidgetDock extends Extension {
         this._settingsDebounce = 0;
         this._dock = null;
         this._dockSignals = [];
+        this._ringDock = null;
+        this._ringWatches = new Map();
+        this._rings = null;
         this._lastVisibleDockBounds = null;
         this._lastVisibleDockKey = null;
         this._appliedStyle = undefined;
@@ -158,6 +203,12 @@ export default class QuotaWidgetDock extends Extension {
             [Main.extensionManager, Main.extensionManager.connect('extension-state-changed', () => this._queuePlacement())],
             [themeContext, themeContext.connect('notify::scale-factor', () => this._queuePlacement())],
         ];
+        // Ubuntu Dock có thể thêm actor sau tín hiệu extension-state-changed.
+        for (const signal of [ACTOR_ADDED, ACTOR_REMOVED]) this._signals.push([
+            Main.layoutManager.uiGroup, Main.layoutManager.uiGroup.connect(signal, (_group, actor) => {
+                if (actor.name === 'dashtodockContainer') this._queuePlacement();
+            }),
+        ]);
 
         Main.layoutManager.addChrome(this._indicator, {affectsInputRegion: true, trackFullscreen: true});
         Main.layoutManager.addChrome(this._auxIndicator, {affectsInputRegion: true, trackFullscreen: true});
@@ -166,7 +217,8 @@ export default class QuotaWidgetDock extends Extension {
         this._readSnapshot();
         try {
             this._quick = new QuickActions(() => ({
-                settings:this._settings, quotas:this._quotas,
+                settings:this._settings, quotas:this._quotas, alerts:this._alerts, sessions:this._recentSessions,
+                bar:this._form === 'top' && this._settings.showDockWidget ? this._ids() : [],
                 theme:this._settings.appearance==='system' && this._interface.get_string('color-scheme')==='prefer-light'
                     ? 'paper' : this._settings.theme,
             }));
@@ -201,7 +253,7 @@ export default class QuotaWidgetDock extends Extension {
 
     _schedulePreview() {
         this._clearPreview();
-        if (!this._settings.hoverPreview || !this._indicator?.hover || this._drag) return;
+        if (!this._settings.hoverPreview || !(this._form === 'rings' ? this._rings?.group : this._indicator)?.hover || this._drag) return;
         this._previewDelay = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 350, () => {
             this._previewDelay = 0;
             this._showPreview();
@@ -209,9 +261,13 @@ export default class QuotaWidgetDock extends Extension {
         });
     }
 
+    _ids() {
+        return (this._form ? sideProviders : visibleProviders)(this._focus, this._lastProvider, this._settings);
+    }
+
     _showPreview() {
-        const actor = this._indicator;
-        const ids = visibleProviders(this._focus, this._lastProvider, this._settings);
+        const actor = this._form === 'rings' ? this._rings?.group : this._indicator;
+        const ids = this._ids();
         if (!this._settings.hoverPreview || !actor?.hover || !actor.visible || !ids.length ||
             this._drag || !this._workArea || Main.overview.visible) {
             this._clearPreview();
@@ -230,10 +286,17 @@ export default class QuotaWidgetDock extends Extension {
         const width = Math.min(this._workArea.width, preview.get_preferred_width(-1)[1]);
         const height = Math.min(this._workArea.height, preview.get_preferred_height(width)[1]);
         preview.set_size(width, height);
-        preview.set_position(...previewPosition(this._workArea, actor, this._slots.edge, width, height));
+        let bounds = actor;
+        if (this._form === 'rings') {
+            const [x, y] = actor.get_transformed_position();
+            const [w, h] = actor.get_transformed_size();
+            bounds = {x, y, width: w, height: h};
+        }
+        preview.set_position(...previewPosition(this._workArea, bounds, this._slots.edge, width, height));
     }
 
     disable() {
+        this._disabling = true;
         this._quick?.destroy();
         this._quick = null;
         this._clearPreview();
@@ -249,6 +312,7 @@ export default class QuotaWidgetDock extends Extension {
         this._settingsMonitor?.cancel();
         this._settingsMonitor = null;
         this._watchFocus(null);
+        this._watchRingDock(null);
         this._watchDock(null);
         this._lastVisibleDockBounds = null;
         this._lastVisibleDockKey = null;
@@ -353,7 +417,7 @@ export default class QuotaWidgetDock extends Extension {
         const released = type === Clutter.EventType.BUTTON_RELEASE && event.get_button() === 1;
         if (type === Clutter.EventType.MOTION || released) {
             const [x, y] = event.get_coords();
-            const allowDrag = this._drag.ctrlHeld || !this._settings.splitDock;
+            const allowDrag = !this._form && (this._drag.ctrlHeld || !this._settings.splitDock);
             if (allowDrag && !this._drag.started && Math.hypot(x - this._drag.x, y - this._drag.y) >= DRAG_THRESHOLD) {
                 this._drag.started = true;
                 this._indicator.add_style_class_name('quota-pulse-dock-dragging');
@@ -497,13 +561,115 @@ export default class QuotaWidgetDock extends Extension {
             ]);
         }
         this._dockSignals.push([dock, dock.connect('destroy', () => {
+            // Ubuntu Dock đã hủy dash và các con trước callback này. Chỉ bỏ
+            // tham chiếu; không disconnect/destroy lại các GObject đã dispose.
             this._topMargin = null;
             this._dock = null;
             this._dockSignals = [];
             this._lastVisibleDockBounds = null;
             this._lastVisibleDockKey = null;
+            if (this._ringDock === dock) {
+                this._ringDock = null;
+                this._ringWatches.clear();
+                this._rings = null;
+                this._ringRenderSignature = null;
+            }
+            this._clearPreview();
             this._queuePlacement();
         })]);
+    }
+
+    _destroyRings() {
+        this._clearPreview();
+        const rings = this._rings;
+        this._rings = null;
+        this._ringRenderSignature = null;
+        rings?.destroy();
+    }
+
+    _watchRingDock(dock) {
+        if (this._ringDock !== dock) {
+            for (const [object, ids] of this._ringWatches)
+                for (const id of ids) object.disconnect(id);
+            this._ringWatches.clear();
+            this._destroyRings();
+            this._ringDock = dock;
+        }
+        if (!dock) return;
+        const dash = dock.dash;
+        const targets = new Map();
+        const watch = (object, ...signals) => {
+            if (object) targets.set(object, [...new Set([...(targets.get(object) ?? []), ...signals])]);
+        };
+        watch(dash, 'notify::allocation', 'icon-size-changed');
+        watch(dash._background, 'notify::allocation', 'style-changed');
+        for (const container of [dash._dashContainer, dash._boxContainer, dash._box])
+            watch(container, 'notify::allocation', ACTOR_ADDED, ACTOR_REMOVED);
+        watch(dash._scrollView, 'notify::allocation');
+        watch(dash._scrollView?.get_vscroll_bar().get_adjustment(), 'notify::value');
+        for (const item of [...dash._box.get_children(), dash._showAppsIcon])
+            watch(item, 'notify::allocation', 'notify::visible', 'notify::parent');
+        for (const [object, ids] of this._ringWatches) {
+            if (targets.has(object)) continue;
+            for (const id of ids) object.disconnect(id);
+            this._ringWatches.delete(object);
+        }
+        for (const [object, signals] of targets) {
+            if (this._ringWatches.has(object)) continue;
+            const ids = signals.map(signal => object.connect(signal, () => this._queuePlacement()));
+            if (object instanceof Clutter.Actor) ids.push(object.connect('destroy', () => {
+                if (object === dash) {
+                    // destroy của dash chạy trước khi các con bị hủy.
+                    // Adjustment không có destroy: tháo lúc nó còn sống.
+                    for (const [source, sourceIds] of this._ringWatches) {
+                        if (source instanceof Clutter.Actor) continue;
+                        for (const id of sourceIds) source.disconnect(id);
+                        this._ringWatches.delete(source);
+                    }
+                }
+                this._ringWatches.delete(object);
+                this._queuePlacement();
+            }));
+            this._ringWatches.set(object, ids);
+        }
+    }
+
+    _ringGeometry(dock) {
+        const dash = dock?.dash;
+        if (!dash?.has_allocation()) return null;
+        const [dx, dy] = dash.get_transformed_position();
+        const [dw, dh] = dash.get_transformed_size();
+        if (!dw || !dh) return null;
+        // Cùng hệ tọa độ dash nên trượt tự ẩn không làm thay đổi geometry.
+        const bounds = actor => {
+            if (!actor?.has_allocation()) return null;
+            const [x, y] = actor.get_transformed_position();
+            const [w, h] = actor.get_transformed_size();
+            return {x1: Math.round((x - dx) * dash.width / dw), y1: Math.round((y - dy) * dash.height / dh),
+                x2: Math.round((x + w - dx) * dash.width / dw), y2: Math.round((y + h - dy) * dash.height / dh)};
+        };
+        const viewport = bounds(dash._scrollView);
+        if (!viewport) return null;
+        const clipped = actor => {
+            const b = bounds(actor);
+            if (!b) return null;
+            return {x1: Math.max(b.x1, viewport.x1), x2: Math.min(b.x2, viewport.x2),
+                y1: Math.max(b.y1, viewport.y1), y2: Math.min(b.y2, viewport.y2)};
+        };
+        const items = [];
+        for (const item of dash._box.get_children().filter(a => a.visible)) {
+            const b = clipped(item);
+            if (!b) return null;
+            if (b.x2 > b.x1 && b.y2 > b.y1) items.push(b);
+        }
+        const apps = dash._showAppsIcon;
+        let showApps = apps?.visible ? (apps.get_parent() === dash._boxContainer ? clipped(apps) : bounds(apps)) : null;
+        if (apps?.visible && !showApps) return null;
+        if (showApps && (showApps.x2 <= showApps.x1 || showApps.y2 <= showApps.y1)) showApps = null;
+        return dockRingGeometry({background: bounds(dash._background), items, showApps,
+            iconSize: dash.iconSize, scaleFactor: St.ThemeContext.get_for_stage(global.stage).scale_factor,
+            agentCount: sideProviders(this._focus, this._lastProvider, this._settings).length,
+            ringsShown: this._form === 'rings' && !!this._rings});
     }
 
     _restoreTopMargin() {
@@ -613,7 +779,8 @@ export default class QuotaWidgetDock extends Extension {
                     palette = dockPalette(node.get_background_color());
             }
         } catch (_error) {}
-        const radius = adaptiveBorderRadius(rawRadius, height);
+        // Dock cao hết màn hình có góc vuông, còn thanh ở đáy đứng riêng nên giữ góc bo của nó.
+        const radius = this._form ? null : adaptiveBorderRadius(rawRadius, height);
         const light=this._settings.appearance==='system' && this._interface.get_string('color-scheme')==='prefer-light';
         const theme = palette?.theme ?? (light?'paper':this._settings.theme);
         if (theme !== this._widgetTheme) {
@@ -629,7 +796,7 @@ export default class QuotaWidgetDock extends Extension {
     }
 
     _queuePlacement() {
-        if (this._layoutIdle || !this._indicator) return;
+        if (this._disabling || this._layoutIdle || !this._indicator) return;
         this._layoutIdle = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             this._layoutIdle = 0;
             this._updatePlacement();
@@ -643,10 +810,9 @@ export default class QuotaWidgetDock extends Extension {
             global.display.focus_window?.get_monitor(), layout.monitors.length);
         const monitor = layout.monitors[index];
         if (!monitor) return;
-        const dock = Main.layoutManager.uiGroup.get_children().find(actor =>
-            actor.name === 'dashtodockContainer' &&
-            actor.monitorIndex === index &&
-            DOCK_EDGES[actor._position]);
+        const docks = Main.layoutManager.uiGroup.get_children().filter(actor =>
+            actor.name === 'dashtodockContainer' && DOCK_EDGES[actor._position]);
+        const dock = docks.find(actor => actor.monitorIndex === index);
         this._watchDock(dock ?? null);
         const edge = DOCK_EDGES[dock?._position];
         const workArea = layout.getWorkAreaForMonitor(index);
@@ -654,16 +820,66 @@ export default class QuotaWidgetDock extends Extension {
         const panel = index === layout.primaryIndex ? dockActorBounds(layout.panelBox) : null;
         this._syncTopMargin(dock, monitor, panel);
         const panelBottom = panel?.y2;
-        const minHeight = this._slots?.vertical ? 44 : this._contentMinHeight();
+        // Dock có thể nằm ở màn hình khác với widget. Dạng hiển thị theo cạnh của Dock,
+        // nếu không số trên thanh GNOME sẽ mất khi đổi màn hình.
+        let form = this._settings.sideDock === 'dock' && !edge ? 'top'
+            : sideForm(edge ?? DOCK_EDGES[docks[0]?._position], this._settings);
+        const wantsRings = form === 'rings' && this._settings.showDockWidget !== false;
+        this._watchRingDock(wantsRings ? dock : null);
+        const geometry = wantsRings ? this._ringGeometry(dock) : null;
+        if (form === 'rings' && !geometry) form = 'top';
+        if (form !== 'rings' && this._rings) this._destroyRings();
+        if (form !== this._form) {
+            this._form = form;
+            this._widgetHeight = 0;
+            this._clearPreview();
+            this._finishDrag();
+            this._render();
+        }
+        if (form === 'rings') {
+            this._slots = {edge};
+            this._indicator.hide();
+            this._auxIndicator.hide();
+            if (!this._rings) {
+                const rings = new DockRings();
+                this._rings = rings;
+                rings.connect('destroy', () => {
+                    if (this._rings !== rings) return;
+                    this._rings = null;
+                    this._ringRenderSignature = null;
+                    this._clearPreview();
+                    this._queuePlacement();
+                });
+                rings.group.connect('notify::hover', () => this._schedulePreview());
+                dock.dash.add_child(rings);
+            }
+            this._rings.setGeometry(geometry);
+            this._renderRings();
+            if (this._preview) this._showPreview();
+            return;
+        }
+        // Cả khi về thanh trên vẫn theo dõi icon để biết lúc nào Dock đủ chỗ.
+        if (wantsRings) {
+            this._slots = {edge};
+            this._indicator.hide();
+            this._auxIndicator.hide();
+            return;
+        }
+        const minHeight = this._contentMinHeight();
         this._slots = slotsForDock(monitor, this._dockBounds(dock, monitor), {edge, workArea, panelBottom, minHeight});
 
-        if (this._settings.showDockWidget === false) {
+        if (this._settings.showDockWidget === false || form === 'top') {
             this._indicator.hide();
             this._auxIndicator.hide();
             return;
         }
 
-        const ids = visibleProviders(this._focus, this._lastProvider, this._settings);
+        const ids = this._ids();
+        if (form === 'bottom') {
+            if (ids.length) this._syncDockStyle(dock, this._slots.height);
+            this._renderBar(ids);
+            return;
+        }
         const activeSide = this._drag?.side ?? this._settings.quotaSide;
         if (!ids.length) {
             this._appliedStyle = null;
@@ -684,46 +900,36 @@ export default class QuotaWidgetDock extends Extension {
         const place = (actor, box) => {
             if (!box) {
                 actor.hide();
-                return {width: 0, compactHeight: 0};
+                return 0;
             }
-            // Sau khi kéo hoặc đổi cạnh, GNOME có thể giữ hover ở vị trí cũ.
-            // Kiểm tra cả vùng đang mở để vẫn đọc được khi di chuột vào trong.
-            let expand = false;
-            if (this._slots.vertical && actor.hover && !this._drag?.started) {
-                const [px, py] = global.get_pointer();
-                const span = Math.max(box.width, actor.width);
-                const start = edge === 'right' ? box.x + box.width - span : box.x;
-                expand = px >= start && px < start + span && py >= box.y && py < box.y + box.height;
-                if (!expand) actor.hover = false;
-            }
-            const room = edge === 'right' ? box.x + box.width - monitor.x : monitor.x + monitor.width - box.x;
-            const width = expand ? Math.min(620, room) : box.width;
-            const x = edge === 'right' ? box.x + box.width - width : box.x;
-            actor.set_position(x, box.y);
-            actor.set_size(width, box.height);
+            actor.set_position(box.x, box.y);
+            actor.set_size(box.width, box.height);
             actor.show();
-            return {width, compactHeight: this._slots.vertical && !expand ? box.height : 0};
+            return box.width;
         };
-        const mini = !this._slots.vertical && densityTiers(this._settings.dockDensity, this._slots.height)[0] === 'minimal';
-        const q = place(this._indicator, mini ? fitMinimal(quota, 24 + 72 * ids.length) : quota);
-        const a = place(this._auxIndicator, mini ? fitMinimal(aux, 206) : aux);
+        const mini = densityTiers(this._settings.dockDensity, this._slots.height)[0] === 'minimal';
+        const quotaWidth = place(this._indicator, mini ? fitMinimal(quota, 24 + 72 * ids.length) : quota);
+        const auxWidth = place(this._auxIndicator, mini ? fitMinimal(aux, 206) : aux);
         if (this._preview) this._showPreview();
         if (this._widgetHeight !== this._slots.height ||
-            this._quotaWidth !== q.width || this._auxWidth !== a.width ||
-            this._quotaCompact !== q.compactHeight || this._auxCompact !== a.compactHeight) {
+            this._quotaWidth !== quotaWidth || this._auxWidth !== auxWidth) {
             this._widgetHeight = this._slots.height;
-            this._quotaWidth = q.width;
-            this._auxWidth = a.width;
-            this._quotaCompact = q.compactHeight;
-            this._auxCompact = a.compactHeight;
+            this._quotaWidth = quotaWidth;
+            this._auxWidth = auxWidth;
             this._render();
         }
     }
 
     _render() {
-        if (this._quick?.menu.isOpen) this._quick.render();
+        this._quick?.refresh();
         if (!this._indicator || !this._auxIndicator) return;
-        if (this._settings.showDockWidget === false) {
+        if (this._form === 'rings') {
+            this._renderRings();
+            this._queuePlacement();
+            return;
+        }
+        if (this._ringDock) this._queuePlacement();
+        if (this._settings.showDockWidget === false || this._form === 'top') {
             this._indicator.hide();
             this._auxIndicator.hide();
             return;
@@ -732,32 +938,28 @@ export default class QuotaWidgetDock extends Extension {
         this._indicator.remove_style_class_name('qw-minimal');
         this._indicator.destroy_all_children();
         this._auxIndicator.destroy_all_children();
+        this._indicator.remove_style_class_name('qw-bar');
+        this._indicator.accessible_name = 'QuotaWidget';
 
-        const ids = visibleProviders(this._focus, this._lastProvider, this._settings);
+        const ids = this._ids();
+        if (this._form === 'bottom') {
+            this._renderBar(ids);
+            return;
+        }
         if (!ids.length) {
-            this._indicator.remove_style_class_name('qw-vertical');
             this._indicator.add_style_class_name('quota-pulse-collapsed');
             return;
         }
         this._indicator.remove_style_class_name('quota-pulse-collapsed');
 
-        for (const [actor, compact] of [[this._indicator, this._quotaCompact], [this._auxIndicator, this._auxCompact]]) {
-            if (compact) actor.add_style_class_name('qw-vertical');
-            else actor.remove_style_class_name('qw-vertical');
-        }
-        if (this._quotaCompact)
-            this._verticalQuota(ids);
-        else
-            this._horizontalQuota(ids);
+        this._horizontalQuota(ids);
 
         const leadId = ids[0];
         const leadProvider = this._quotas.get(leadId);
         const actInfo = compactSessionActivity(this._recentSessions, this._settings, leadId, leadProvider);
         const temp = compactTempLines(actInfo.session, this._settings);
 
-        if (this._auxCompact) {
-            this._verticalActivity(actInfo, temp);
-        } else if (this._settings.dockDensity === 'minimal' || this._widgetHeight < 46) {
+        if (this._settings.dockDensity === 'minimal' || this._widgetHeight < 46) {
             const state = actInfo.statusLabel ?? '—';
             const text = `${PROVIDER_CODES[actInfo.provider]} · ${state} · ${temp.state}`;
             const item = label(text, 'qw-minimal-value');
@@ -789,13 +991,106 @@ export default class QuotaWidgetDock extends Extension {
         }
     }
 
+    _renderRings() {
+        const overlay = this._rings;
+        const g = overlay?.geometry;
+        if (!g) return;
+        if (this._settings.showDockWidget === false) {
+            overlay.hide();
+            return;
+        }
+        const s = this._settings;
+        let palette = null;
+        try { palette = dockPalette(this._ringDock.dash._background.get_theme_node().get_background_color()); }
+        catch (_) {}
+        const light = s.appearance === 'system' && this._interface.get_string('color-scheme') === 'prefer-light';
+        const theme = s.syncDockTheme && palette ? palette.theme : light ? 'paper' : s.theme;
+        const states = this._ids().map(id => ({...quotaState(id, this._quotas.get(id), s, this._alerts),
+            running: isRunning(id, this._recentSessions)}));
+        const signature = JSON.stringify([g, theme, s.language, s.usageDisplay, states]);
+        // Không dựng lại actor vì allocation của chính lớp phủ. Geometry và dữ
+        // liệu không đổi thì không queue_relayout: tín hiệu không thể tự lặp.
+        if (signature === this._ringRenderSignature) return;
+        this._ringRenderSignature = signature;
+        if (theme !== this._widgetTheme) this._applyTheme(theme);
+        overlay.style_class = `qw-rings qw-theme-${theme}`;
+        overlay.group.set_style(`spacing: ${g.spacing / St.ThemeContext.get_for_stage(global.stage).scale_factor}px;`);
+        overlay.group.destroy_all_children();
+        for (const state of states) {
+            const {id, tight, windows, running} = state;
+            const button = new St.Button({style_class: 'qw-ring-button', can_focus: true,
+                accessible_name: spokenQuota(state, running, s)});
+            const activate = () => {
+                this._clearPreview();
+                this._setPanelVisibility(!this._panelIsVisible());
+            };
+            button.connect('clicked', activate);
+            let keyDown = false;
+            const activationKey = event => [Clutter.KEY_Return, Clutter.KEY_KP_Enter, Clutter.KEY_space].includes(event.get_key_symbol());
+            button.connect('key-press-event', (_actor, event) => {
+                if (!activationKey(event)) return Clutter.EVENT_PROPAGATE;
+                keyDown = true;
+                return Clutter.EVENT_STOP;
+            });
+            button.connect('key-release-event', (_actor, event) => {
+                if (!activationKey(event)) return Clutter.EVENT_PROPAGATE;
+                if (keyDown) activate();
+                keyDown = false;
+                return Clutter.EVENT_STOP;
+            });
+            button.connect('key-focus-out', () => { keyDown = false; });
+            const column = new St.BoxLayout({vertical: true});
+            const face = new St.Widget({layout_manager: new Clutter.BinLayout(), width: g.ringSize, height: g.ringSize});
+            const percent = key => {
+                const w = windows.find(w => w.id === key);
+                return w ? dockPercent(w.percentRemaining, s.usageDisplay) : null;
+            };
+            const outer = quotaRing(id, percent('session'), 'qw-dock-ring');
+            outer.set_size(g.ringSize, g.ringSize);
+            face.add_child(outer);
+            if (percent('weekly') !== null) {
+                const inner = quotaRing(id, percent('weekly'), 'qw-dock-ring');
+                inner.set_size(g.ringSize * 0.72, g.ringSize * 0.72);
+                inner.x_align = Clutter.ActorAlign.CENTER;
+                face.add_child(inner);
+            }
+            const value = label(tight ? String(dockPercent(tight.percentRemaining, s.usageDisplay)) : '—',
+                `qw-ring-value ${tight?.tone ?? 'qw-muted'}`);
+            value.x_align = Clutter.ActorAlign.CENTER;
+            face.add_child(value);
+            const badge = (text, cls, x, y) => {
+                const actor = label(text, cls);
+                actor.x_expand = true;
+                actor.y_expand = true;
+                actor.x_align = x;
+                actor.y_align = y;
+                face.add_child(actor);
+            };
+            if (tight?.mark) badge(tight.mark, `qw-ring-status ${tight.tone}`, Clutter.ActorAlign.END, Clutter.ActorAlign.START);
+            if (running) badge('●', 'qw-ring-live qw-live-text', Clutter.ActorAlign.START, Clutter.ActorAlign.START);
+            if (!g.showCodes && tight?.id === 'weekly')
+                badge('W', 'qw-ring-week', Clutter.ActorAlign.END, Clutter.ActorAlign.END);
+            column.add_child(face);
+            if (g.showCodes) {
+                const code = label(PROVIDER_CODES[id] + (tight?.id === 'weekly' ? ' W' : ''), `qw-ring-code qw-p-${id}`);
+                code.set_height(g.codeHeight);
+                column.add_child(code);
+            }
+            button.set_child(column);
+            overlay.group.add_child(button);
+        }
+        overlay.show();
+    }
+
     _horizontalQuota(ids) {
         const renderQuotaTier = (tier) => {
             this._indicator.destroy_all_children();
             ids.forEach((id, idx) => {
                 if (idx > 0)
                     this._indicator.add_child(new St.Widget({style_class: 'qw-sep', y_expand: true}));
-                this._indicator.add_child(this._quotaUnit(id, tier));
+                const unit = this._quotaUnit(id, tier);
+                this._indicator.add_child(unit);
+                this._alignRows(unit);
             });
         };
         const maxW = this._quotaWidth || 0;
@@ -805,7 +1100,7 @@ export default class QuotaWidgetDock extends Extension {
                 this._indicator.add_style_class_name('qw-minimal');
                 for (const id of ids) {
                     const limit = this._quotaWindows(id).sort((a, b) => a.percentRemaining - b.percentRemaining)[0];
-                    const value = limit ? quotaLabel(limit.percentRemaining, this._settings) : '—';
+                    const value = limit ? dockQuotaLabel(limit.percentRemaining, this._settings) : '—';
                     const tone = limit ? quotaTone(id, limit, this._alerts, this._settings.lowQuotaPercent) : 'qw-muted';
                     const item = label(`${PROVIDER_GLYPHS[id]} ${value}`, `qw-minimal-value ${tone}`);
                     item.x_expand = true;
@@ -824,71 +1119,113 @@ export default class QuotaWidgetDock extends Extension {
         }
     }
 
-    _stack(actor, rows) {
-        const stack = new St.BoxLayout({
-            vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER,
-            style_class: 'qw-stack',
-        });
-        for (const [text, tone] of rows)
-            stack.add_child(label(text, `qw-stack-line ${tone ?? ''}`));
-        actor.add_child(stack);
-    }
-
-    _verticalQuota(ids) {
-        const rows = [];
-        const capacity = Math.floor((this._quotaCompact - 10) / 14);
-        const minimal = this._settings.dockDensity === 'minimal';
-        const perProvider = minimal ? 1 : Math.floor(capacity / ids.length);
-        for (const id of ids.slice(0, capacity)) {
-            const windows = this._quotaWindows(id);
-            if (minimal) windows.sort((a, b) => a.percentRemaining - b.percentRemaining);
-            const code = minimal ? PROVIDER_GLYPHS[id] : PROVIDER_CODES[id];
-            const name = this._quotaWidth >= 54 && id !== 'antigravity' ? PROVIDER_NAMES[id] : code;
-            const tone = id === this._focus ? 'qw-live-text' : 'qw-muted';
-            if (perProvider > 1) rows.push([name, tone]);
-            if (!windows.length) {
-                rows.push([perProvider > 1 ? '—' : `${code} —`, tone]);
-                continue;
-            }
-            for (const w of windows.slice(0, perProvider >= 3 ? 2 : 1)) {
-                const remaining = Math.max(0, Math.min(100, w.percentRemaining));
-                const pct = quotaLabel(remaining, this._settings);
-                const key = w.id === 'session' ? '5H' : w.id === 'weekly' ? 'WK' : String(w.id ?? '').slice(0, 2).toUpperCase();
-                const prefix = perProvider < 2 ? code : this._quotaWidth >= 54 ? key : '';
-                rows.push([prefix ? `${prefix} ${pct}` : `${pct}`, quotaTone(id, w, this._alerts, this._settings.lowQuotaPercent)]);
-            }
-        }
-        this._stack(this._indicator, rows);
-    }
-
-    _verticalActivity(info, temp) {
-        const rows = [];
-        const capacity = Math.floor((this._auxCompact - 10) / 14);
-        if (!info.session) {
-            this._stack(this._auxIndicator, [[info.top, 'qw-muted'], ['—']]);
+    // Một thanh gộp ở giữa cạnh dưới, dùng khi Dock ở cạnh trái hoặc phải.
+    // Hết chỗ thì bỏ lần lượt: hoạt động phiên, hạn mức thứ hai, tên và giờ cấp lại.
+    _renderBar(ids) {
+        const bar = this._indicator;
+        this._auxIndicator.hide();
+        bar.remove_style_class_name('qw-minimal');
+        bar.destroy_all_children();
+        if (!this._slots) return;
+        const place = box => {
+            bar.set_position(box.x, box.y);
+            bar.set_size(box.width, box.height);
+            bar.show();
+        };
+        if (!ids.length) {
+            this._appliedStyle = null;
+            bar.set_style(null);
+            bar.remove_style_class_name('qw-bar');
+            bar.add_style_class_name('quota-pulse-collapsed');
+            place(barPlacement(this._slots, 120, 4));
             return;
         }
-        const s = info.session;
-        const state = temp.state === 'COLD-RISK' ? 'RISK' : temp.state === 'OK' ? 'MIXED'
-            : temp.state === 'READY' ? '—' : temp.state;
-        const status = info.statusLabel;
-        if (this._settings.dockDensity === 'minimal') {
-            this._stack(this._auxIndicator, [[PROVIDER_CODES[info.provider]], [status], [state]]);
-            return;
+        bar.accessible_name = ['Quota Pulse', ...ids.map(id => spokenQuota(
+            quotaState(id, this._quotas.get(id), this._settings, this._alerts),
+            isRunning(id, this._recentSessions), this._settings))].join('. ');
+        bar.remove_style_class_name('quota-pulse-collapsed');
+        bar.add_style_class_name('qw-bar');
+        const room = barPlacement(this._slots, Infinity).width;
+        let needed = 0;
+        for (let tier = {compact: 1, minimal: 3}[this._settings.dockDensity] ?? 0; tier < 4; tier++) {
+            bar.destroy_all_children();
+            ids.forEach((id, i) => {
+                if (i) bar.add_child(new St.Widget({style_class: 'qw-sep', y_expand: true}));
+                bar.add_child(this._barUnit(id, tier));
+            });
+            if (tier === 0) {
+                bar.add_child(new St.Widget({style_class: 'qw-sep', y_expand: true}));
+                bar.add_child(this._barActivity(ids[0]));
+            }
+            const children = bar.get_children();
+            const node = bar.get_theme_node();
+            needed = children.reduce((w, child) => w + child.get_preferred_width(-1)[1], 0)
+                + node.get_horizontal_padding() + 2 + (children.length - 1) * node.get_length('spacing');
+            if (needed <= room) break;
         }
-        if (capacity >= 6) rows.push([info.top]);
-        if (capacity >= 3) rows.push([PROVIDER_CODES[info.provider], 'qw-muted']);
-        rows.push([status, info.working ? 'qw-live-text' : info.warn ? 'qw-warn-text' : '']);
-        const cache = Number.isFinite(s.cacheHitPercent) && s.cacheHitPercent >= 0 && s.cacheHitPercent <= 100 ? Math.round(s.cacheHitPercent) + '%' : '';
-        const tone = temp.warn ? 'qw-warn-text' : temp.state === 'HOT' ? 'qw-hot-text'
-            : temp.state === 'WARM' ? 'qw-warm-text' : '';
-        rows.push([state, tone]);
-        if (capacity >= 4 && cache) rows.push([cache]);
-        if (capacity >= 5 && Number.isFinite(s.tokensPerTurn) && s.tokensPerTurn >= 0) {
-            if (capacity >= 7) rows.push(['BURN', 'qw-muted']);
-            rows.push([formatCompactTokens(s.tokensPerTurn) + '/t']);
+        place(barPlacement(this._slots, needed));
+        if (this._preview) this._showPreview();
+    }
+
+    _barUnit(id, tier) {
+        const s = this._settings;
+        const vi = s.language === 'vi';
+        const {name, windows, tight} = quotaState(id, this._quotas.get(id), s, this._alerts);
+        const unit = new St.BoxLayout({style_class: 'qw-unit'});
+        const ring = new St.Widget({layout_manager: new Clutter.BinLayout(), y_align: Clutter.ActorAlign.CENTER});
+        ring.add_child(quotaRing(id, tight ? dockPercent(tight.percentRemaining, s.usageDisplay) : null, 'qw-bar-ring'));
+        const value = label(tight ? String(dockPercent(tight.percentRemaining, s.usageDisplay)) : '—',
+            `qw-bar-value ${tight ? tight.tone : 'qw-muted'}`);
+        value.x_expand = value.y_expand = true;
+        value.x_align = Clutter.ActorAlign.CENTER;
+        ring.add_child(value);
+        unit.add_child(ring);
+        if (tier === 3) {
+            unit.add_child(label((tight?.mark ?? '') + PROVIDER_CODES[id], `qw-bar-detail ${tight?.tone || 'qw-muted'}`));
+            return unit;
         }
-        this._stack(this._auxIndicator, rows);
+        const lines = new St.BoxLayout({vertical: true, y_align: Clutter.ActorAlign.CENTER, style_class: 'qw-act-lines'});
+        lines.add_child(label(name, 'qw-bar-name'));
+        const detail = new St.BoxLayout();
+        if (tight) {
+            // Mục đầu nói rõ số trong vòng thuộc hạn mức nào.
+            const caption = w => w.id === 'session' ? '5H' : vi ? 'Tuần' : 'Week';
+            const word = s.usageDisplay === 'used' ? (vi ? 'đã dùng' : 'used') : (vi ? 'còn' : 'left');
+            const when = tight.depletes
+                ? (vi ? 'hết sau ~' : 'out in ~') + formatReset(new Date(tight.depletes).toISOString())
+                : formatReset(tight.resetsAt, s.resetDisplay, Date.now(), tight.id, s.language);
+            detail.add_child(label([tight.mark, caption(tight), word].filter(Boolean).join(' ') + (when ? ` · ${when}` : ''),
+                `qw-bar-detail ${tight.tone || 'qw-muted'}`));
+            const other = tier < 2 && windows.find(w => w.id !== tight.id);
+            if (other) {
+                detail.add_child(label(' · ', 'qw-bar-detail qw-muted'));
+                detail.add_child(label([other.mark, caption(other), dockQuotaLabel(other.percentRemaining, s, true)].filter(Boolean).join(' '),
+                    `qw-bar-detail ${other.tone || 'qw-muted'}`));
+            }
+        } else {
+            detail.add_child(label(vi ? 'Thiếu dữ liệu mới' : 'No fresh data', 'qw-bar-detail qw-muted'));
+        }
+        lines.add_child(detail);
+        unit.add_child(lines);
+        return unit;
+    }
+
+    _barActivity(leadId) {
+        const vi = this._settings.language === 'vi';
+        const info = compactSessionActivity(this._recentSessions, this._settings, leadId, this._quotas.get(leadId));
+        const name = PROVIDER_NAMES[info.provider];
+        // Không dùng vàng ở đây: vàng và đỏ chỉ dành cho quota.
+        const running = isRunning(info.provider, this._recentSessions) && info.working;
+        const state = running ? (vi ? `● ${name} đang chạy` : `● ${name} running`)
+            : info.status === 'waiting' ? (vi ? `◦ ${name} đang chờ` : `◦ ${name} waiting`) : info.session ? name : info.bot;
+        const cache = info.session ? compactTempLines(info.session, this._settings).top.split(' · ')[0] : '';
+        const lines = new St.BoxLayout({vertical: true, y_align: Clutter.ActorAlign.CENTER, style_class: 'qw-act-lines qw-bar-activity'});
+        lines.add_child(label(info.top, 'qw-bar-name'));
+        const detail = new St.BoxLayout();
+        detail.add_child(label(state, `qw-bar-detail ${running ? 'qw-live-text' : 'qw-muted'}`));
+        if (cache) detail.add_child(label(` · ${cache}`, 'qw-bar-detail qw-muted'));
+        lines.add_child(detail);
+        return lines;
     }
 
     _tempBlock(temp) {
@@ -915,8 +1252,7 @@ export default class QuotaWidgetDock extends Extension {
     }
 
     _quotaWindows(id) {
-        const windows = this._quotas.get(id)?.windows;
-        return Array.isArray(windows) ? windows.filter(w => Number.isFinite(w?.percentRemaining)) : [];
+        return dockWindows(this._quotas.get(id));
     }
 
     _quotaUnit(id, tier = 'full') {
@@ -940,58 +1276,32 @@ export default class QuotaWidgetDock extends Extension {
         return unit;
     }
 
+    // Gọi sau khi unit đã nằm trong widget. Trước đó CSS chưa áp dụng nên chữ đo ra rộng hơn thật.
+    _alignRows(unit) {
+        const cells = unit.get_last_child().get_children()
+            .filter(row => row.has_style_class_name('qw-limit-row')).map(row => row.get_children());
+        for (const column of cells.length ? [0, 2] : []) {
+            const width = Math.max(...cells.map(row => row[column].get_preferred_width(-1)[1]));
+            for (const row of cells) row[column].set_width(width);
+        }
+    }
+
     _limitRow(id, limit, tier = 'full') {
         const tone = quotaTone(id, limit, this._alerts, this._settings.lowQuotaPercent);
         const wide = tier === 'full';
-        const rem = Math.max(0, Math.min(100, limit.percentRemaining));
-        const usedMode = this._settings.usageDisplay === 'used';
-        const displayPct = Math.round(usedMode ? 100 - rem : rem);
-        const shortName = wide
-            ? (limit.id === 'session' ? '5H' : limit.id === 'weekly' ? (this._settings.language === 'vi' ? 'Tuần' : 'Week') : limit.id)
-            : (limit.id === 'session' ? '5H' : limit.id === 'weekly' ? 'WK' : limit.id.slice(0, 2).toUpperCase());
-        const resetTxt = !wide ? '' : formatReset(limit.resetsAt, this._settings.resetDisplay);
-        const caption = resetTxt ? `${shortName} ${resetTxt}` : shortName;
+        const displayPct = dockPercent(limit.percentRemaining, this._settings.usageDisplay);
+        const caption = dockCaption(limit, tier, this._settings);
         const pacing = this._settings.showPacing ? pacingFraction(limit.id, limit.resetsAt, this._settings.usageDisplay) : null;
         const isPaper = this._widgetTheme === 'paper';
 
         const row = new St.BoxLayout({style_class: 'qw-limit-row', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         row.add_child(label(caption, wide ? 'qw-key qw-key-wide' : 'qw-key'));
 
-        const track = new St.DrawingArea({style_class: 'qw-track', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
-        track.connect('repaint', area => {
-            const [w, h] = area.get_surface_size();
-            const cr = area.get_context();
-            const barY = Math.max(1, Math.floor((h - 5) / 2));
-            const barH = Math.min(5, h - 2);
-
-            // Track background
-            if (isPaper) cr.setSourceRGBA(0.09, 0.09, 0.11, 0.14);
-            else cr.setSourceRGBA(1, 1, 1, 0.12);
-            cr.rectangle(0, barY, w, barH);
-            cr.fill();
-
-            // Fill color based on remaining health
-            const color = tone === 'qw-pct-crit' ? [0.94, 0.27, 0.27]
-                : tone === 'qw-pct-warn' ? [0.98, 0.45, 0.09]
-                    : isPaper ? [0.15, 0.15, 0.17] : [0.89, 0.89, 0.91];
-            cr.setSourceRGBA(...color, 1);
-            cr.rectangle(0, barY, (w * displayPct) / 100, barH);
-            cr.fill();
-
-            // Pacing needle
-            if (Number.isFinite(pacing)) {
-                const px = Math.max(1, Math.min(w - 2, Math.round((w * pacing) / 100)));
-                if (isPaper) cr.setSourceRGBA(0.04, 0.04, 0.05, 0.95);
-                else cr.setSourceRGBA(1, 1, 1, 0.95);
-                cr.rectangle(px, 0, 1.5, h);
-                cr.fill();
-            }
-            cr.$dispose();
-        });
+        const track = quotaTrack(displayPct, tone, pacing, isPaper);
         row.add_child(track);
 
         const pctCls = tone ? `qw-pct ${tone}` : 'qw-pct';
-        row.add_child(label(quotaLabel(rem, this._settings), pctCls));
+        row.add_child(label(dockQuotaLabel(limit.percentRemaining, this._settings, !wide), pctCls));
         return row;
     }
 

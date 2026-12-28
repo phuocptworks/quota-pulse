@@ -1,9 +1,74 @@
 //! Chỉ tiến trình --watch xét cảnh báo. Popup đọc lịch sử và lưu tùy chọn riêng.
 pub mod delivery;
 use crate::{AppSettings, Snapshot};
-use chrono::{DateTime, Local, Timelike};
+use chrono::{DateTime, Datelike, Local, Timelike};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io, path::PathBuf};
+
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Mode {
+    Off,
+    Hours,
+    All,
+}
+
+/// Lịch của một thứ. Giữ `start` và `end` ở mọi chế độ để đổi qua lại không mất giờ.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+struct Day {
+    mode: Mode,
+    start: u16,
+    end: u16,
+}
+
+const QUIET_START: u16 = 22 * 60;
+const QUIET_END: u16 = 7 * 60;
+
+/// Bốn trường của bản 0.1.7-rc.3 trở về trước, chỉ đọc để chuyển đổi.
+#[derive(Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Legacy {
+    quiet: bool,
+    quiet_start: u16,
+    quiet_end: u16,
+    quiet_days: Vec<u8>,
+}
+
+impl Default for Legacy {
+    fn default() -> Self {
+        Self {
+            quiet: false,
+            quiet_start: QUIET_START,
+            quiet_end: QUIET_END,
+            quiet_days: vec![],
+        }
+    }
+}
+
+impl Legacy {
+    fn migrate(&self) -> (bool, Vec<Day>) {
+        let (start, end) = if self.quiet_start == self.quiet_end {
+            (QUIET_START, QUIET_END)
+        } else {
+            (self.quiet_start, self.quiet_end)
+        };
+        // Chỉ có ngày yên lặng thì các ngày còn lại phải tắt, không được tự im theo giờ.
+        let days_only = !self.quiet && self.quiet_days.iter().any(|&d| d < 7);
+        let other = if days_only { Mode::Off } else { Mode::Hours };
+        let schedule = (0..7)
+            .map(|day| Day {
+                mode: if self.quiet_days.contains(&day) {
+                    Mode::All
+                } else {
+                    other
+                },
+                start,
+                end,
+            })
+            .collect();
+        (self.quiet || days_only, schedule)
+    }
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -15,13 +80,14 @@ pub struct Preferences {
     agent_done: bool,
     exhausted: bool,
     recovery: bool,
+    surplus: bool,
     low: u8,
     critical: u8,
     windows: Vec<String>,
     cooldown: u16,
     quiet: bool,
-    quiet_start: u16,
-    quiet_end: u16,
+    /// Đúng 7 phần tử, 0 là thứ Hai và 6 là Chủ nhật.
+    quiet_schedule: Vec<Day>,
     daily: bool,
     daily_at: u16,
     pub language: String,
@@ -43,12 +109,19 @@ impl Default for Preferences {
             agent_done: false,
             exhausted: true,
             recovery: true,
+            surplus: false,
             low: 20,
             critical: 5,
             cooldown: 30,
             quiet: false,
-            quiet_start: 22 * 60,
-            quiet_end: 7 * 60,
+            quiet_schedule: vec![
+                Day {
+                    mode: Mode::Hours,
+                    start: QUIET_START,
+                    end: QUIET_END,
+                };
+                7
+            ],
             daily: false,
             daily_at: 18 * 60,
             language: "auto".into(),
@@ -66,10 +139,13 @@ impl Preferences {
             || self.critical == 0
             || self.critical >= self.low
             || !(1..=1440).contains(&self.cooldown)
-            || self.quiet_start >= 1440
-            || self.quiet_end >= 1440
             || self.daily_at >= 1440
-            || self.quiet && self.quiet_start == self.quiet_end
+            || self.quiet_schedule.len() != 7
+            || self.quiet_schedule.iter().any(|d| {
+                d.start >= 1440
+                    || d.end >= 1440
+                    || self.quiet && d.mode == Mode::Hours && d.start == d.end
+            })
             || !matches!(self.language.as_str(), "auto" | "en" | "vi")
             || self
                 .windows
@@ -80,9 +156,19 @@ impl Preferences {
         }
         Ok(())
     }
+    /// File chưa có `quietSchedule` thì dựng lịch từ các trường cũ. Không ghi lại file.
+    fn parse(bytes: &[u8]) -> Result<Self, &'static str> {
+        let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| "config")?;
+        let mut prefs = Self::deserialize(&value).map_err(|_| "config")?;
+        if value.get("quietSchedule").is_none() {
+            let old = Legacy::deserialize(&value).map_err(|_| "config")?;
+            (prefs.quiet, prefs.quiet_schedule) = old.migrate();
+        }
+        Ok(prefs)
+    }
     pub fn read() -> Result<Self, &'static str> {
         let prefs = match fs::read(crate::settings_path().with_file_name("alerts.json")) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "config")?,
+            Ok(bytes) => Self::parse(&bytes)?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 let low = crate::read_settings().low_quota_percent.max(2);
                 Self {
@@ -100,13 +186,30 @@ impl Preferences {
         self.validate()?;
         write(crate::settings_path().with_file_name("alerts.json"), self)
     }
-    fn muted(&self, m: u16) -> bool {
-        self.quiet
-            && if self.quiet_start < self.quiet_end {
-                (self.quiet_start..self.quiet_end).contains(&m)
-            } else {
-                m >= self.quiet_start || m < self.quiet_end
-            }
+    /// `day` 0 là thứ Hai. Khoảng qua đêm thuộc về ngày bắt đầu.
+    fn muted(&self, day: usize, m: u16) -> bool {
+        if !self.quiet || self.quiet_schedule.len() != 7 {
+            return false;
+        }
+        let today = self.quiet_schedule[day % 7];
+        let before = self.quiet_schedule[(day + 6) % 7];
+        let tail = |d: Day| d.start > d.end && m < d.end;
+        let tonight = if today.start < today.end {
+            (today.start..today.end).contains(&m)
+        } else {
+            today.start > today.end && m >= today.start
+        };
+        today.mode == Mode::All
+            || today.mode == Mode::Hours && tonight
+            || before.mode == Mode::Hours && tail(before)
+            // Sau ngày im cả ngày, phần rạng sáng của lịch hôm nay vẫn im qua nửa đêm.
+            || before.mode == Mode::All && today.mode == Mode::Hours && tail(today)
+    }
+    fn muted_at(&self, at: &DateTime<Local>) -> bool {
+        self.muted(
+            at.weekday().num_days_from_monday() as usize,
+            (at.hour() * 60 + at.minute()) as u16,
+        )
     }
     fn vi(&self, app: &AppSettings) -> bool {
         self.language == "vi" || self.language == "auto" && app.language == "vi"
@@ -125,12 +228,38 @@ fn write(path: PathBuf, value: &impl Serialize) -> Result<(), &'static str> {
 #[derive(Default, Serialize, Deserialize)]
 struct Window {
     reset: Option<i64>,
+    #[serde(default)]
+    reset_conflict_since: Option<i64>,
     samples: Vec<(i64, f64)>,
     #[serde(default)]
     recovered: Vec<String>,
     sent: BTreeMap<String, u8>,
+    #[serde(default)]
+    surplus_active: bool,
+    #[serde(default)]
+    surplus_sent: Vec<String>,
+}
+enum ResetCheck {
+    Normal,
+    Quarantined,
+    Switched,
 }
 impl Window {
+    // Giữ mốc reset lùi trong CONFLICT_TIMEOUT_SECS như weekly.rs để tránh nhiễu chu kỳ cũ.
+    fn check_backwards_reset(&mut self, now: i64, reset: Option<i64>) -> ResetCheck {
+        if let (Some(prev), Some(cur)) = (self.reset, reset) {
+            if cur < prev.saturating_sub(crate::weekly::RESET_JITTER_SECS) && prev > now {
+                let since = *self.reset_conflict_since.get_or_insert(now);
+                if now - since < crate::weekly::CONFLICT_TIMEOUT_SECS {
+                    return ResetCheck::Quarantined;
+                }
+                self.reset_conflict_since = None;
+                return ResetCheck::Switched;
+            }
+        }
+        self.reset_conflict_since = None;
+        ResetCheck::Normal
+    }
     fn observe(&mut self, now: i64, left: f64, reset: Option<i64>) -> Option<i64> {
         let prev = self.samples.last().copied();
         let advanced = self
@@ -258,6 +387,17 @@ impl State {
         app: &AppSettings,
         cfg: &Preferences,
         at: DateTime<Local>,
+        send: impl FnMut(&str, &str) -> Result<(), &'static str>,
+    ) {
+        self.tick_with_priority(snapshot, app, cfg, at, true, send);
+    }
+    fn tick_with_priority(
+        &mut self,
+        snapshot: &Snapshot,
+        app: &AppSettings,
+        cfg: &Preferences,
+        at: DateTime<Local>,
+        relaxed: bool,
         mut send: impl FnMut(&str, &str) -> Result<(), &'static str>,
     ) {
         let now = at.timestamp();
@@ -275,6 +415,7 @@ impl State {
         let vi = cfg.vi(app);
         let tr = |en: &'static str, vn: &'static str| if vi { vn } else { en };
         let mut events = Vec::new();
+        let mut surplus_events = Vec::new();
         let mut digest = Vec::new();
         for (id, name) in PROVIDERS {
             let Some(p) = snapshot.provider_quotas.get(id) else {
@@ -297,7 +438,42 @@ impl State {
                     None => None,
                 };
                 let window = self.windows.entry(key.clone()).or_default();
+                let reset_check = window.check_backwards_reset(now, reset);
+                if matches!(reset_check, ResetCheck::Quarantined) {
+                    continue;
+                }
+                let prev_reset = window.reset;
                 let observed = window.observe(now, left, reset);
+                if w.id == "weekly" {
+                    if matches!(reset_check, ResetCheck::Switched)
+                        || prev_reset
+                            .zip(reset)
+                            .is_some_and(|(old, new)| new > old + crate::weekly::RESET_JITTER_SECS)
+                    {
+                        window.surplus_active = false;
+                        window.surplus_sent.clear();
+                    }
+                    let excess = reset.and_then(|end| {
+                        crate::weekly::surplus(window.surplus_active, left, end, now, relaxed)
+                    });
+                    window.surplus_active = excess.is_some();
+                    if let (true, Some(ex), Some(end)) = (cfg.surplus, excess, reset) {
+                        let line = if vi {
+                            format!(
+                                "Quota tuần đang dư · {name} · Dư {:.0}% · Cấp lại {}",
+                                ex.round(),
+                                clock(end)
+                            )
+                        } else {
+                            format!(
+                                "Weekly surplus · {name} · {:.0}% spare · Reset {}",
+                                ex.round(),
+                                clock(end)
+                            )
+                        };
+                        surplus_events.push((key.clone(), line));
+                    }
+                }
                 let eta = match p.activity.temp_metrics.quota_trends.get(&w.id) {
                     Some(trend) => trend
                         .depletes_at
@@ -383,7 +559,7 @@ impl State {
                 }
             }
         }
-        if cfg.muted(minute) {
+        if cfg.muted_at(&at) {
             return;
         }
         for (channel, active) in [("desktop", cfg.desktop), ("telegram", cfg.telegram)] {
@@ -402,7 +578,11 @@ impl State {
                         && w.sent.get(channel).copied().unwrap_or(0) < *rank
                 })
                 .collect();
-            if pending.is_empty() && !daily && finished.is_empty() {
+            let pending_surplus: Vec<_> = surplus_events
+                .iter()
+                .filter(|(key, _)| !self.windows[key].surplus_sent.iter().any(|ch| ch == channel))
+                .collect();
+            if pending.is_empty() && pending_surplus.is_empty() && !daily && finished.is_empty() {
                 continue;
             }
             let level = pending.iter().map(|e| e.1).max().unwrap_or(0);
@@ -414,6 +594,7 @@ impl State {
                 continue;
             }
             let mut lines: Vec<_> = pending.iter().map(|e| e.2.clone()).collect();
+            lines.extend(pending_surplus.iter().map(|e| e.1.clone()));
             lines.extend(finished.iter().cloned());
             if daily {
                 lines.push(format!(
@@ -438,6 +619,13 @@ impl State {
                     .sent
                     .insert(channel.into(), *rank);
             }
+            for (key, _) in pending_surplus {
+                self.windows
+                    .get_mut(key)
+                    .unwrap()
+                    .surplus_sent
+                    .push(channel.into());
+            }
             if daily {
                 self.daily.insert(channel.into(), day.clone());
             }
@@ -450,12 +638,14 @@ pub fn process(snapshot: &Snapshot) -> Result<(), &'static str> {
     if !cfg.desktop && !cfg.telegram {
         return Ok(());
     }
+    let relaxed = crate::priority::status() == Some(true);
     locked(|state| {
-        state.tick(
+        state.tick_with_priority(
             snapshot,
             &crate::read_settings(),
             &cfg,
             Local::now(),
+            relaxed,
             delivery::send,
         );
         Ok(())

@@ -47,10 +47,11 @@ const Pulse = (() => {
   const paths = {
     activity:'M3 12h5l3-9 4 18 2-9h4',report:'M4 20v-7m8 7V4m8 16V9',
     sun:'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+    moon:'M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z',
     refresh:'M20 10a8 8 0 1 0 0 5M20 4v6h-6',
     settings:'M3 6h4m4 0h10M3 18h10m4 0h4M11 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0M17 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
     eye:'M2 12Q12-3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
-    share:'M10 5H4v15h15v-6M10 14 21 3m-7 0h7v7',handover:'M3 7h17l-4-4M21 17H4l4 4'
+    share:'M10 5H4v15h15v-6M10 14 21 3m-7 0h7v7',expand:'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7',shrink:'M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7',handover:'M3 7h17l-4-4M21 17H4l4 4'
   };
   function icon(key) {
     const svg = svgEl('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':1.8,
@@ -70,7 +71,7 @@ const Pulse = (() => {
   function labels() {
     const share = tr('Share quota','Chia sẻ quota'), pass = tr('Handoff','Bàn giao');
     const titles = {activity:t('tabActivity'),report:t('tabReport'),settings:t('tabSettings'),
-      sun:tr('Change theme','Đổi giao diện'),refresh:t('refreshTitle'),
+      sun:tr('Switch to light','Chuyển sang nền sáng'),moon:tr('Switch to dark','Chuyển sang nền tối'),refresh:t('refreshTitle'),
     };
     const on = settings.privacyMode;
     const privacy = $('privacy');
@@ -95,7 +96,7 @@ const Pulse = (() => {
     $('to-share').title=tr('Copy quota','Sao chép quota');
     $('to-share').setAttribute('aria-label',$('to-share').title);
     $('to-handoff').textContent=pass;
-    $('mini-history').querySelector('summary').textContent=tr('Consumption history','Lịch sử tiêu hao');
+    $('history-title').textContent=tr('Consumption history','Lịch sử tiêu hao');
     for (const [id,label] of Object.entries({
       'scope-label':tr('Source','Nguồn'),'format-label':tr('Format','Định dạng'),
       'recipient-label':tr('Continue in','Tiếp tục ở đâu?'),'payload-label':tr('Preview','Xem trước'),
@@ -110,6 +111,25 @@ const Pulse = (() => {
   }
   let disconnected = false, source = null, active = 'overview';
   const cache = new Map();
+  let opened = [], lastCallRequest = 0;
+  // Lời nhắc "Mở xài nốt" còn hiệu lực của một hạn mức, hoặc null.
+  function lastCall(provider, id) {
+    if (disconnected) return null;
+    const w = opened.find(w => w?.provider === provider && w.window === id && w.resetsAt > Date.now()/1000 &&
+      Number.isFinite(w.remaining) && w.remaining >= 0 && w.remaining <= 100);
+    return w ? {text:Number(w.remaining.toFixed(2))+'%', resetsAt:new Date(w.resetsAt*1000).toISOString()} : null;
+  }
+  function refreshLastCall() {
+    const request = ++lastCallRequest;
+    // Giữ lời nhắc cũ tới khi có kết quả mới. `lastCall` tự bỏ mục đã qua giờ reset.
+    window.__TAURI__.core.invoke('last_call').then(value => {
+      if (request !== lastCallRequest) return;
+      opened = Array.isArray(value) ? value : [];
+      overview();
+    }).catch(() => {
+      if (request === lastCallRequest) { opened = []; overview(); }
+    });
+  }
   function accept(snapshot) {
     if (!snapshot?.providerQuotas || !Number.isFinite(Date.parse(snapshot.updatedAt))) throw Error('snapshot');
     disconnected = false;
@@ -117,6 +137,7 @@ const Pulse = (() => {
       const r = pulseReading(snapshot.providerQuotas[id],snapshot.updatedAt,settings.refreshIntervalSec);
       if (r.fresh) cache.set(id,r);
     }
+    refreshLastCall();
     return snapshot;
   }
   function rows() {
@@ -132,40 +153,50 @@ const Pulse = (() => {
   const pct = n => quotaLabel(n,settings);
   const period = id => id === 'session' ? tr('Session','Phiên') : tr('Week','Tuần');
   const time = (ms,date) => localTime(ms,date);
-  function bar(value) {
-    const track = el('span','track');
-    const fill = el('span');
-    fill.style.width = (value ?? 0)+'%';
-    track.append(fill);
-    return track;
-  }
   function summary(data) {
     const first = data.find(r=>r.fresh) || data[0], warn = first?.fresh ? null : first;
     const advice = $('advice');
-    advice.classList.toggle('risk',!!warn || !!first?.risk);
-    let headline,detail;
+    let headline,detail,state='',level='';
+    const today = ms => time(ms,new Date(ms).toDateString()!==new Date().toDateString());
     if (!first) {
       headline = tr('No sources enabled','Chưa bật nguồn');
       detail = tr('Select a source in Settings.','Chọn nguồn trong Cài đặt.');
     } else if (warn) {
+      level = 'warn';
       headline = disconnected ? tr('Offline','Mất kết nối') : tr('Incomplete reading','Thiếu dữ liệu mới')+' · '+SHORT_NAMES[warn.id];
       detail = tr('Forecasts and suggestions paused. Refresh to retry.','Tạm dừng dự báo và gợi ý. Bấm Làm mới để thử lại.');
     } else {
-      const {low,id} = first;
-      headline = SHORT_NAMES[id]+' · '+period(low.id)+' '+pct(low.rem);
-      detail = low.rem === 0 ? tr('Limit reached. Save progress.','Đã hết quota. Hãy lưu tiến độ.')
-        : low.end ? runwayLabel({...low,early:true}) : first.risk ? tr('Low quota. Save progress.','Sắp hết quota. Hãy lưu tiến độ.')
-        : tr('Lowest remaining limit','Hạn mức còn ít nhất');
+      const {low,id,p} = first, limit = p.windows.find(w=>w.id===low.id), note = lastCall(id,low.id);
+      headline = SHORT_NAMES[id]+' · '+period(low.id);
+      level = !first.risk ? '' : low.rem === 0 ? 'crit' : 'warn';
+      if (low.rem === 0) {
+        state = tr('Used up','Đã hết');
+        detail = tr('Save progress.','Hãy lưu tiến độ.')+(low.reset ? ' '+tr('Reset ','Cấp lại ')+today(low.reset) : '');
+      } else if (low.end) {
+        state = runwayLabel({...low,early:true});
+        detail = tr('Depletion ','Cạn ')+time(low.end)+' · '+tr('Reset ','Cấp lại ')+today(low.reset)+' · '+tr('Wait ','Chờ ')+fmtIdle((low.reset-low.end)/1000);
+      } else {
+        headline += ' '+pct(low.rem);
+        // Quota sắp hết hạn mà chưa vượt nhịp thì nhắc dùng nốt, không cảnh báo.
+        const spend = note && meterState(p,limit,note.text);
+        if (spend?.cls === 'ok') { level = ''; detail = spend.text+' · '+fmtReset(limit.resetsAt); }
+        else detail = first.risk ? tr('Low quota. Save progress.','Sắp hết quota. Hãy lưu tiến độ.') : tr('Lowest remaining limit','Hạn mức còn ít nhất');
+      }
     }
-    const line = el('span','spread');
-    line.append(el('strong','',headline),el('span','chev','⌄'));
-    advice.replaceChildren(line);
-    if(first?.fresh && first.low.end){
-      line.firstChild.textContent=SHORT_NAMES[first.id]+' · '+period(first.low.id)+' '+pct(first.low.rem)+' · '+runwayLabel({...first.low,early:true});
-      detail=tr('Depletion ','Cạn ')+time(first.low.end)+' · '+tr('Reset ','Cấp lại ')+time(first.low.reset,true)+' · '+tr('Wait ','Chờ ')+fmtIdle((first.low.reset-first.low.end)/1000);
+    const row = advice.parentElement;
+    row.classList.toggle('warn',level==='warn');
+    row.classList.toggle('crit',level==='crit');
+    const line = el('span','advice-line');
+    if (level) {
+      const mark = el('span','sym',SYMBOLS[level]);
+      mark.setAttribute('aria-hidden','true');
+      line.append(mark);
     }
+    const title = el('strong','',headline);
+    if (state) title.append(' · ',el('em','',state));
+    line.append(title,el('span','chev'));
+    advice.replaceChildren(line,el('span','advice-detail',detail));
     Desktop.timeline(data);
-    advice.append(el('span','',detail));
     const pick = !warn && quotaChoice(latestSnapshot?.providerQuotas,enabled(),settings.lowQuotaPercent)?.pick;
     $('guide').textContent = (pick ? tr('Consider ','Cân nhắc ')+NAMES[pick.id]+' · '+pct(pick.session)+' / '+pct(pick.weekly)+'. ' : '') +
       tr('Work in small batches and save each result. Verify the destination account limits before switching.',
@@ -173,30 +204,22 @@ const Pulse = (() => {
   }
   function providers(data) {
     const root = $('sources');
-    const key = JSON.stringify([settings.language,settings.theme,settings.usageDisplay,settings.showPacing,focusedProvider,latestSnapshot?.updatedAt,data.map(r=>[r.id,r.fresh,r.stamp,r.limits,r.risk])]);
-    if (root.dataset.key === key) return;
-    const tempFocused = document.activeElement.matches('.temp-toggle');
-    const focus = document.activeElement.closest('#sources details')?.id;
-    root.replaceChildren();
-    for (const r of data.sort((a,b)=>ORDER.indexOf(a.id)-ORDER.indexOf(b.id))) {
-      const d=el('details','source '+r.id);
-      d.id='source-'+r.id;
-      const title=el('summary'), head=el('span','spread');
-      const stamp=r.fresh ? r.p.activity?.status || '' : r.low ? tr('Last reading ','Lần cuối ')+time(r.stamp,true) : tr('Unavailable','Thiếu dữ liệu');
-      const name=el('strong','',NAMES[r.id]);
-      name.prepend(el('i','dot '+r.id));
-      head.append(name,el('small','',stamp));
-      title.append(head);
-      const card=buildProviderCard(r.id,r.fresh?r.p:{...r.p,stale:true,activity:{}});
-      card.querySelector('.p-head').remove();
-      if(!r.fresh)card.querySelector('.temp-acc').remove();
-      d.append(title,card);
-      d.open=localStorage.getItem(d.id)!=='closed';
-      d.ontoggle=()=>{if(d.isConnected)localStorage.setItem(d.id,d.open?'open':'closed')};
-      root.append(d);
-    }
-    root.dataset.key = key;
-    if (focus) ($(focus)?.querySelector(tempFocused ? '.temp-toggle' : 'summary') || $(focus)?.firstChild)?.focus({preventScroll:true});
+    const cards = data.sort((a,b)=>ORDER.indexOf(a.id)-ORDER.indexOf(b.id)).map(r => {
+      const stamp = r.fresh ? r.p.activity?.status || '' : r.low
+        ? tr('Last reading ','Lần cuối ')+time(r.stamp,new Date(r.stamp).toDateString()!==new Date().toDateString()) : tr('Unavailable','Thiếu dữ liệu');
+      return buildProviderCard(r,id=>lastCall(r.id,id),stamp);
+    });
+    const ids = cards.map(card=>card.id);
+    for (const old of [...root.children]) if (!ids.includes(old.id)) old.remove();
+    // Chỉ thay thẻ có nội dung đổi để không nháy và không mất focus.
+    cards.forEach((card,i) => {
+      const old = $(card.id);
+      if (!old) return root.insertBefore(card,root.children[i] ?? null);
+      if (old.outerHTML === card.outerHTML) return;
+      const focused = old.contains(document.activeElement);
+      old.replaceWith(card);
+      if (focused) card.querySelector('.card-head').focus({preventScroll:true});
+    });
   }
   function share(data) {
     const subset = data.filter(r=>$('scope').value==='all' || $('scope').value===r.id);
@@ -296,11 +319,15 @@ const Pulse = (() => {
     }
     render();
   }
-  function render() {
-    for (const id of cache.keys()) if (!enabled().includes(id)) cache.delete(id);
+  function overview() {
     const data = rows();
     summary(data);
     providers(data);
+    return data;
+  }
+  function render() {
+    for (const id of cache.keys()) if (!enabled().includes(id)) cache.delete(id);
+    const data = overview();
     share(data);
     handover(data);
   }
@@ -342,5 +369,5 @@ const Pulse = (() => {
       transfer(key.startsWith('#') ? sessions()[Number(key.slice(1))] : sessions().find(s=>s.id===key) ?? null);
     };
   }
-  return {quickCopy,canShow:()=>!settings.privacyMode||revealed,quota:()=>share(rows()),init,labels,navigate,render,transfer,accept,offline:()=>{disconnected=true;}};
+  return {icon,quickCopy,canShow:()=>!settings.privacyMode||revealed,quota:()=>share(rows()),init,labels,navigate,render,transfer,accept,offline:()=>{disconnected=true;++lastCallRequest;opened=[];}};
 })();

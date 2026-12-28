@@ -46,13 +46,21 @@ dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/restart_tray.py "$deb"
 systemd-analyze --user verify packaging/quota-pulse*.service
 ```
 
+### Bản thử
+
+Đặt phiên bản `X.Y.Z-rc.N` trong `Cargo.toml`, `Cargo.lock` và `tauri.conf.json`. `deb.sh` đổi dấu `-` thành `~`, nên apt xếp `0.1.7~rc.1` trước `0.1.7` và bản chính thức nâng cấp được từ bản thử. Đổi về `X.Y.Z` trước khi đẩy tag phát hành.
+
+### Đường dẫn hook của agent
+
+`deb.sh` tạo liên kết cứng `/usr/lib/quota-pulse/agent-hook-v1` tới binary. Khi người dùng bật **Ưu tiên quota dư**, app ghi vào cấu hình Claude Code, Codex hoặc Antigravity một dòng `/bin/sh` chỉ chạy helper này khi nó thực thi được. Không ghi `/usr/bin/quota-pulse --hook` vì bản cũ sẽ mở popup khi gặp đối số lạ. Hạ cấp hoặc gỡ gói làm helper biến mất, mục còn sót trong cấu hình không làm gì. Gói không sửa cấu hình của agent khi cài hay gỡ. Đổi định dạng lệnh theo cách bản cũ không hiểu được thì thêm đường dẫn `agent-hook-v2`.
+
 ### Phụ thuộc 0.1.6
 
 Lượt đọc quota Antigravity dùng `bubblewrap` để che cấu hình MCP và plugin, cần quyền tạo namespace Linux. Không có đường chạy CLI ngoài môi trường cô lập khi bước này thất bại.
 
 ### AppArmor trên Ubuntu 24.04
 
-Gói cài `/etc/apparmor.d/quota-pulse` dưới dạng conffile cho hai đường dẫn `/usr/lib/quota-pulse/quota-pulse` và `/usr/lib/quota-pulse/mcp-resume-v1`. Profile `flags=(unconfined)` cấp `userns,` để `bubblewrap` kế thừa quyền tạo user namespace khi Ubuntu 24.04 bật `kernel.apparmor_restrict_unprivileged_userns=1`.
+Gói cài `/etc/apparmor.d/quota-pulse` dưới dạng conffile cho ba đường dẫn `/usr/lib/quota-pulse/quota-pulse`, `/usr/lib/quota-pulse/mcp-resume-v1` và `/usr/lib/quota-pulse/agent-hook-v1`. Profile `flags=(unconfined)` cấp `userns,` để `bubblewrap` kế thừa quyền tạo user namespace khi Ubuntu 24.04 bật `kernel.apparmor_restrict_unprivileged_userns=1`.
 
 Hook `postinst` nạp profile khi AppArmor đang bật, trước khi cập nhật phiên desktop, kể cả cài mới. Lỗi nạp chỉ in cảnh báo; dấu `/etc/apparmor.d/disable/quota-pulse` của quản trị viên được tôn trọng. Purge dọn dấu disable, force-complain và local của riêng profile này.
 

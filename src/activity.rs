@@ -185,6 +185,38 @@ fn activity_from_events(provider: &str, mut events: Vec<Event>, now: DateTime<Ut
         },
     }
 }
+/// File mới ghi nhất chưa chắc có lượt mới nhất, vì đóng một phiên cũ cũng ghi thêm metadata.
+/// Đọc lần lượt theo mtime và dừng khi các file còn lại không thể mới hơn lượt đã thấy.
+fn latest_activity(
+    provider: &str,
+    mut files: Vec<(std::time::SystemTime, std::path::PathBuf)>,
+    now: DateTime<Utc>,
+) -> Activity {
+    const MAX_FILES: usize = 16;
+    files.sort_by_key(|f| std::cmp::Reverse(f.0));
+    let mut best: Option<(DateTime<Utc>, Activity)> = None;
+    for (modified, path) in files.into_iter().take(MAX_FILES) {
+        // Chừa 2 giây cho sai số giữa mtime và timestamp trong log.
+        let limit = DateTime::<Utc>::from(modified) + chrono::Duration::seconds(2);
+        if best.as_ref().is_some_and(|(at, _)| *at >= limit) {
+            break;
+        }
+        let act = read_log(provider, &path, now);
+        let Some(at) = act
+            .last_event_at
+            .as_deref()
+            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+            .map(|t| t.with_timezone(&Utc))
+        else {
+            continue;
+        };
+        if best.as_ref().is_none_or(|(b, _)| at > *b) {
+            best = Some((at, act));
+        }
+    }
+    best.map(|(_, act)| act).unwrap_or_default()
+}
+
 pub fn read(provider: &str) -> Activity {
     let home = crate::home();
     let roots: Vec<std::path::PathBuf> = match provider {
@@ -199,7 +231,7 @@ pub fn read(provider: &str) -> Activity {
         "antigravity" => sessions::antigravity_roots(&home),
         _ => return Activity::default(),
     };
-    let mut latest: Option<(std::time::SystemTime, std::path::PathBuf)> = None;
+    let mut files = Vec::new();
     for path in roots {
         if !path.exists() {
             continue;
@@ -212,28 +244,88 @@ pub fn read(provider: &str) -> Activity {
         if entries.len() > 20000 {
             continue;
         }
-        let candidate = entries
-            .into_iter()
-            .filter_map(Result::ok)
-            .filter(|e| {
-                e.file_type().is_file()
-                    && e.path().extension().is_some_and(|s| s == "jsonl")
-                    && (provider != "antigravity" || e.file_name() == "transcript.jsonl")
-            })
-            .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.into_path())))
-            .max_by_key(|(t, _)| *t);
-        if let Some(c) = candidate {
-            if latest.as_ref().is_none_or(|prev| c.0 > prev.0) {
-                latest = Some(c);
-            }
-        }
+        files.extend(
+            entries
+                .into_iter()
+                .filter_map(Result::ok)
+                .filter(|e| {
+                    e.file_type().is_file()
+                        && e.path().extension().is_some_and(|s| s == "jsonl")
+                        && (provider != "antigravity" || e.file_name() == "transcript.jsonl")
+                })
+                .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.into_path()))),
+        );
     }
-    let mut act = latest
-        .map(|(_, p)| read_log(provider, &p, Utc::now()))
-        .unwrap_or_default();
+    let mut act = latest_activity(provider, files, Utc::now());
     if let Some(idle) = act.temp_metrics.idle_seconds {
         let cold_secs = crate::read_settings().cold_risk_minutes * 60;
         act.temp_metrics.cold_risk = Some(idle > cold_secs);
     }
     act
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Duration;
+    use std::path::PathBuf;
+
+    fn log(
+        dir: &Path,
+        name: &str,
+        now: DateTime<Utc>,
+        event_age: Option<i64>,
+        write_age: i64,
+    ) -> (std::time::SystemTime, PathBuf) {
+        let path = dir.join(name);
+        let mut text = String::new();
+        if let Some(age) = event_age {
+            let at = (now - Duration::seconds(age)).to_rfc3339();
+            text = serde_json::json!({"type":"assistant","timestamp":at,"message":{"id":name,"usage":{
+                "input_tokens":1,"output_tokens":1,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}})
+            .to_string();
+        }
+        text.push_str("\n{\"type\":\"last-prompt\"}\n");
+        std::fs::write(&path, text).unwrap();
+        ((now - Duration::seconds(write_age)).into(), path)
+    }
+
+    fn idle(files: Vec<(std::time::SystemTime, PathBuf)>, now: DateTime<Utc>) -> Option<u64> {
+        latest_activity("claude", files, now)
+            .temp_metrics
+            .idle_seconds
+    }
+
+    #[test]
+    fn closing_old_sessions_does_not_hide_the_active_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = Utc::now();
+        // Ca 12:15 ngày 23/12/2026: phiên cũ được ghi metadata sau lượt của phiên đang chạy.
+        let mut files = vec![
+            log(dir.path(), "active", now, Some(90), 84),
+            log(dir.path(), "closed", now, Some(2100), 18),
+        ];
+        assert_eq!(idle(files.clone(), now), Some(90));
+        for i in 0..8 {
+            files.push(log(dir.path(), &format!("old{i}"), now, Some(5000), 10));
+        }
+        files.push(log(dir.path(), "empty", now, None, 5));
+        assert_eq!(idle(files, now), Some(90));
+    }
+
+    #[test]
+    fn stops_once_no_file_can_be_newer() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = Utc::now();
+        let newest = log(dir.path(), "newest", now, Some(10), 9);
+        // Nội dung mâu thuẫn với mtime để lộ ra nếu file này vẫn bị đọc.
+        let unread = log(dir.path(), "unread", now, Some(1), 60);
+        assert_eq!(idle(vec![unread, newest], now), Some(10));
+        // Sát mốc thì vẫn đọc cả hai.
+        let a = log(dir.path(), "a", now, Some(10), 10);
+        let b = log(dir.path(), "b", now, Some(9), 11);
+        assert_eq!(idle(vec![a, b], now), Some(9));
+        assert_eq!(idle(vec![log(dir.path(), "none", now, None, 1)], now), None);
+        assert_eq!(idle(vec![], now), None);
+    }
 }

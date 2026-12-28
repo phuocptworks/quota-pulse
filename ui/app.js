@@ -22,11 +22,11 @@ const I18N = {
     tabSettings: 'Settings',
     actSummary: (n) => `${n} recent session${n === 1 ? '' : 's'} (last 6h)`,
     actEmpty: 'No recent agent sessions found in the last 6 hours.',
-    actStatusWorking: 'WORKING',
-    actStatusWaiting: 'WAITING',
-    actStatusIdle: 'IDLE',
+    actStatusWorking: 'Working',
+    actStatusWaiting: 'Waiting',
+    actStatusIdle: 'Idle',
     actStatusCold: 'COLD-RISK',
-    actStatusDone: 'DONE',
+    actStatusDone: 'Done',
     actStepWorking: 'Working',
     actStepWaiting: 'Waiting for next prompt',
     actStepDone: 'Completed',
@@ -57,15 +57,14 @@ const I18N = {
     repColCache: 'Cache',
     repColEvents: 'Events',
     repFoot: ({ from, to, err, dup }) => `${from} → ${to} · Errors: ${err} · Dupes: ${dup} · Cost: —`,
-    donut1d: "TODAY'S TOKENS",
-    donut7d: '7-DAY TOKENS',
-    donutEvents: 'EVENTS',
+    donut1d: "Today's tokens",
+    donut7d: '7-day tokens',
     noReset: 'No reset time',
     desktopUsage: 'Open Claude Desktop → Settings → Usage to check your limits and reset times.',
     desktopReset: 'See reset times in Claude Desktop → Settings → Usage.',
     paceAhead: (d) => `${d} pp under pace`,
     paceBehind: (d) => `${Math.abs(d)} pp over pace`,
-    paceEven: 'on pace',
+    paceEven: 'On pace',
     waitingBg: 'Waiting for background service…',
     waitingFresh: 'Waiting for fresh data from background service…',
     updatedAt: (ts) => `Updated: ${ts}`,
@@ -88,7 +87,7 @@ const I18N = {
     sEnabledTitle: 'Enabled providers',
     sEnabledDesc: 'Hide unused providers on dock & popup',
     sSplitTitle: 'Show widgets on both sides',
-    sSplitDesc: 'Hold Ctrl and drag to swap the two widgets',
+    sSplitDesc: 'Dock at the top or bottom only. Hold Ctrl and drag to swap the two widgets',
     sPacingTitle: 'Pacing marker (│)',
     sPacingDesc: 'Compare quota left against cycle time',
     sIntervalTitle: 'Refresh interval',
@@ -105,11 +104,11 @@ const I18N = {
     tabSettings: 'Cài đặt',
     actSummary: (n) => `${n} phiên gần nhất (6 giờ qua)`,
     actEmpty: 'Chưa có phiên agent nào trong 6 giờ qua.',
-    actStatusWorking: 'ĐANG CHẠY',
-    actStatusWaiting: 'CHỜ DUYỆT',
-    actStatusIdle: 'NHÀN RỖI',
+    actStatusWorking: 'Đang chạy',
+    actStatusWaiting: 'Chờ duyệt',
+    actStatusIdle: 'Nhàn rỗi',
     actStatusCold: 'COLD-RISK',
-    actStatusDone: 'ĐÃ XONG',
+    actStatusDone: 'Đã xong',
     actStepWorking: 'Đang xử lý',
     actStepWaiting: 'Đang chờ prompt tiếp theo',
     actStepDone: 'Đã kết thúc',
@@ -140,15 +139,14 @@ const I18N = {
     repColCache: 'Cache',
     repColEvents: 'Mốc',
     repFoot: ({ from, to, err, dup }) => `${from} → ${to} · Lỗi: ${err} · Trùng: ${dup} · Chi phí: —`,
-    donut1d: 'TOKENS HÔM NAY',
-    donut7d: 'TOKENS 7 NGÀY',
-    donutEvents: 'MỐC',
+    donut1d: 'Token hôm nay',
+    donut7d: 'Token 7 ngày',
     noReset: 'Không có mốc reset',
     desktopUsage: 'Mở Claude Desktop → Settings → Usage để xem hạn mức và giờ cấp lại.',
     desktopReset: 'Xem giờ cấp lại trong Claude Desktop → Settings → Usage.',
     paceAhead: (d) => `${d} điểm dư nhịp`,
     paceBehind: (d) => `${Math.abs(d)} điểm vượt nhịp`,
-    paceEven: 'đúng nhịp',
+    paceEven: 'Đúng nhịp',
     waitingBg: 'Đang chờ dữ liệu từ tiến trình nền…',
     waitingFresh: 'Đang chờ dữ liệu mới từ service nền…',
     updatedAt: (ts) => `Cập nhật: ${ts}`,
@@ -171,7 +169,7 @@ const I18N = {
     sEnabledTitle: 'Provider đang bật',
     sEnabledDesc: 'Ẩn bớt provider không dùng trên dock & popup',
     sSplitTitle: 'Hiện widget ở hai bên',
-    sSplitDesc: 'Giữ Ctrl và kéo để đổi chỗ hai widget',
+    sSplitDesc: 'Chỉ khi Dock ở trên hoặc dưới. Giữ Ctrl và kéo để đổi chỗ hai widget',
     sPacingTitle: 'Vạch mốc pacing (│)',
     sPacingDesc: 'So mức còn lại với thời gian chu kỳ',
     sIntervalTitle: 'Chu kỳ làm mới',
@@ -328,6 +326,154 @@ async function offerDock() {
   dockDialog(state);
 }
 
+// null: không dùng được tính năng nên không hiện nút.
+// builtin=false là hook riêng của máy, chỉ cần đổi công tắc; builtin=true là hook của app.
+let quotaPriority = null;
+let priorityBusy = false;
+let priorityPick = null; // Agent đang chọn trong khung xác nhận, null khi khung đóng.
+let priorityErrors = [];
+function syncPriority() {
+  const sw = document.querySelector('#quota-priority');
+  if (!sw || quotaPriority === null) return false;
+  sw.classList.toggle('on', quotaPriority.enabled);
+  sw.setAttribute('aria-checked', String(quotaPriority.enabled));
+  if (quotaPriority.builtin && !quotaPriority.enabled) sw.setAttribute('aria-expanded', String(priorityPick !== null));
+  else sw.removeAttribute('aria-expanded');
+  if (priorityPick) sw.setAttribute('aria-controls', 'priority-panel');
+  else sw.removeAttribute('aria-controls');
+  return true;
+}
+function focusPriority() {
+  document.querySelector('#quota-priority')?.focus({preventScroll:true});
+}
+function closePriorityPanel() {
+  priorityPick = null;
+  renderPriority();
+  focusPriority();
+}
+function openPriorityPanel() {
+  priorityErrors = [];
+  priorityPick = new Set(quotaPriority.agents.map(a => a.id));
+  renderPriority();
+  const panel = document.querySelector('#priority-panel');
+  panel?.querySelector('input')?.focus({preventScroll:true});
+  panel?.scrollIntoView({block:'nearest'});
+}
+function priorityError({name, reason}) {
+  const why = {
+    invalid: alertText('the config file has a format error, so it was left unchanged', 'file cấu hình bị lỗi định dạng nên app giữ nguyên, chưa sửa'),
+    write: alertText('could not save the config file', 'không lưu được file cấu hình'),
+    changed: alertText('another program is editing the config file, try again', 'chương trình khác đang sửa file cấu hình, hãy thử lại'),
+  }[reason] || reason;
+  return name + ': ' + why + '.';
+}
+// Phần dưới dòng công tắc: khung xác nhận, danh sách đã thêm và lỗi. Chỉ dựng lại phần này.
+function renderPriority() {
+  const extra = document.querySelector('#priority-extra');
+  if (!extra || !syncPriority()) return false;
+  const tr = alertText;
+  extra.replaceChildren();
+  const {builtin, enabled, agents} = quotaPriority;
+  if (builtin && enabled) {
+    const added = agents.filter(a => a.installed);
+    extra.append(el('small', '', tr('Hook added to ', 'Đã thêm hook vào ') + added.map(a => a.name).join(', ') + '.'));
+    if (added.some(a => a.id === 'codex')) {
+      extra.append(el('small', '', tr('Codex runs the hook only after you approve it: open Codex, type /hooks and approve the Quota Pulse hook.',
+        'Codex chỉ chạy hook sau khi bạn duyệt: mở Codex, gõ /hooks rồi duyệt hook của Quota Pulse.')));
+    }
+  }
+  if (priorityPick) {
+    const panel = el('div', 'prio-panel');
+    panel.id = 'priority-panel';
+    panel.setAttribute('role', 'group');
+    panel.setAttribute('aria-label', tr('Add the quota reminder hook', 'Thêm hook nhắc quota'));
+    panel.append(el('p', '', tr('Quota Pulse adds one command (a hook) to the config files below. When you send a message, the hook tells the agent which AI has plenty of weekly quota about to expire. It never switches AI for you.',
+      'Quota Pulse ghi thêm một lệnh (hook) vào các file cấu hình bên dưới. Khi bạn nhắn tin, hook cho agent biết AI nào còn nhiều quota tuần sắp hết hạn. App không tự đổi AI.')));
+    const add = el('button', 'ho-copy', tr('Add hook', 'Thêm hook'));
+    add.type = 'button';
+    add.disabled = priorityBusy || !priorityPick.size;
+    add.onclick = () => applyPriority(true, [...priorityPick]);
+    for (const agent of agents) {
+      const row = el('label', 'prio-agent');
+      const box = el('input');
+      box.type = 'checkbox';
+      box.value = agent.id;
+      box.checked = priorityPick.has(agent.id);
+      box.onchange = () => {
+        if (box.checked) priorityPick.add(agent.id);
+        else priorityPick.delete(agent.id);
+        add.disabled = priorityBusy || !priorityPick.size;
+      };
+      const text = el('span');
+      text.append(el('strong', '', agent.name), el('small', '', agent.path));
+      row.append(box, text);
+      panel.append(row);
+    }
+    const cancel = el('button', 'ho-trigger', tr('Cancel', 'Hủy'));
+    cancel.type = 'button';
+    cancel.onclick = closePriorityPanel;
+    const actions = el('div', 'prio-actions');
+    actions.append(cancel, add);
+    panel.append(actions);
+    panel.onkeydown = e => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      closePriorityPanel();
+    };
+    extra.append(panel);
+  }
+  for (const failure of priorityErrors) extra.append(el('small', 'error', priorityError(failure)));
+  return true;
+}
+async function readPriority() {
+  const next = await window.__TAURI__.core.invoke('priority_status').catch(() => null);
+  quotaPriority = typeof next?.enabled === 'boolean' ? next : null;
+  // Khung chỉ tồn tại khi hook của app đang tắt.
+  if (!quotaPriority?.builtin || quotaPriority.enabled) priorityPick = null;
+  else if (priorityPick) priorityPick = new Set(quotaPriority.agents.map(a => a.id).filter(id => priorityPick.has(id)));
+}
+async function checkPriority() {
+  if (priorityBusy || document.hidden || !document.querySelector('#view-settings.active')) return;
+  const before = JSON.stringify(quotaPriority);
+  const shown = quotaPriority !== null;
+  await readPriority();
+  if (before === JSON.stringify(quotaPriority) || priorityBusy) return;
+  priorityErrors = [];
+  if (shown !== (quotaPriority !== null) || !renderPriority()) renderSettings(false);
+}
+async function applyPriority(enabled, agents) {
+  if (priorityBusy) return;
+  priorityBusy = true;
+  const panel = document.querySelector('#priority-panel');
+  panel?.querySelectorAll('button, input').forEach(node => node.disabled = true);
+  const failures = await window.__TAURI__.core.invoke('set_priority', {enabled, agents})
+    .then(list => list || [], () => null);
+  await readPriority();
+  priorityBusy = false;
+  priorityPick = null;
+  priorityErrors = failures || [];
+  if (!renderPriority()) renderSettings(false);
+  focusPriority();
+  if (priorityErrors.length) {
+    Desktop.notice(priorityErrors.map(priorityError).join(' '));
+  } else if (!failures || quotaPriority?.enabled !== enabled) {
+    Desktop.notice(alertText('Could not change “Surplus quota first”', 'Chưa đổi được “Ưu tiên quota dư”'));
+  } else if (quotaPriority.builtin) {
+    Desktop.notice(enabled ? alertText('Hook added', 'Đã thêm hook') : alertText('Hook removed', 'Đã gỡ hook'));
+  }
+}
+function togglePriority() {
+  if (priorityBusy || quotaPriority === null) return;
+  // Hook của app: bật phải qua khung xác nhận, chưa đổi công tắc.
+  if (quotaPriority.builtin && !quotaPriority.enabled) {
+    if (priorityPick) closePriorityPanel();
+    else openPriorityPanel();
+    return;
+  }
+  applyPriority(!quotaPriority.enabled);
+}
+
 async function checkDock() {
   if (dockBusy || checkingDock || document.hidden || !document.querySelector('#view-settings.active')) return;
   checkingDock = true;
@@ -344,7 +490,6 @@ async function checkDock() {
   }
 }
 
-const openTemp = new Set();
 let donutRange = '1d';
 const donutCache = { '1d': null, '7d': null };
 const donutLoading = new Set();
@@ -445,15 +590,10 @@ function pacingPct(windowId, resetsAt) {
   return settings.usageDisplay === 'used' ? (1 - remRatio) * 100 : remRatio * 100;
 }
 
-function pacingForecast(windowId, resetsAt, percentRemaining) {
-  if (!settings.showPacing || !Number.isFinite(percentRemaining)) return null;
+// Điểm phần trăm còn lại so với nhịp đều. Âm là đang dùng nhanh hơn nhịp.
+function paceDelta(windowId, resetsAt, percentRemaining) {
   const remRatio = cycleRemRatio(windowId, resetsAt);
-  if (remRatio == null) return null;
-  const expectedRem = remRatio * 100;
-  const delta = Math.round(percentRemaining - expectedRem);
-  if (delta >= 5) return { text: t('paceAhead', delta), cls: 'ahead' };
-  if (delta <= -5) return { text: t('paceBehind', delta), cls: 'behind' };
-  return { text: t('paceEven'), cls: 'even' };
+  return remRatio == null || !Number.isFinite(percentRemaining) ? null : Math.round(percentRemaining - remRatio * 100);
 }
 
 function applyTheme() {
@@ -464,24 +604,21 @@ function applyTheme() {
 function renderDonut() {
   const root = document.querySelector('#hero-donut');
   if (!root) return;
+  const refocus = root.contains(document.activeElement);
   root.replaceChildren();
 
   const cached = donutCache[donutRange];
-  const totals = { codex: 0, claude: 0, antigravity: 0 };
-  let totalTok = 0;
-  let totalCache = 0;
-  let totalEvents = 0;
+  const totals = { codex: null, claude: null, antigravity: null };
+  let totalTok = null;
 
   if (cached?.data?.providers) {
     for (const p of cached.data.providers) {
       const id = String(p.provider || '').toLowerCase();
-      const tok = p.tokens?.total ?? 0;
-      const cache = p.tokens?.cacheRead ?? 0;
-      const ev = (p.daily ?? []).reduce((acc, d) => acc + (d.events ?? 0), 0);
-      if (id in totals) totals[id] += tok;
-      totalTok += tok;
-      totalCache += cache;
-      totalEvents += ev;
+      const tok = p.tokens?.total;
+      if (!Number.isFinite(tok)) continue;
+      if (!ORDER.includes(id)) continue;
+      totals[id] = (totals[id] ?? 0) + tok;
+      totalTok = (totalTok ?? 0) + tok;
     }
   }
 
@@ -513,18 +650,14 @@ function renderDonut() {
   }
   wrap.append(svg);
 
+  const totalTxt = cached ? fmtTok(totalTok) : (donutLoading.has(donutRange) ? '…' : '—');
   const center = el('div', 'donut-center');
-  center.append(
-    el('span', 'donut-total', cached ? fmtTok(totalTok) : (donutLoading.has(donutRange) ? '…' : '—')),
-
-  );
+  center.append(el('span', 'donut-total', totalTxt));
   wrap.append(center);
+  document.querySelector('#tokens-title').textContent = donutRange === '1d' ? t('donut1d') : t('donut7d');
   root.append(wrap);
 
   const info = el('div', 'hero-info');
-  const top = el('div', 'hero-top');
-  top.append(el('span', 'hero-title', donutRange === '1d' ? t('donut1d') : t('donut7d')));
-
   const toggle = el('div', 's-seg');
   for (const key of ['1d', '7d']) {
     const btn = el('button', donutRange === key ? 's-opt on' : 's-opt', key.toUpperCase());
@@ -537,8 +670,6 @@ function renderDonut() {
     };
     toggle.append(btn);
   }
-  top.append(toggle);
-  info.append(top);
 
   const legend = el('div', 'donut-legend');
   for (const id of ORDER) {
@@ -546,7 +677,7 @@ function renderDonut() {
     const left = el('div', 'legend-left');
     left.append(el('span', `dot ${id}`), el('span', '', SHORT_NAMES[id]));
     const val = totals[id];
-    const pct = totalTok > 0 ? ` (${Math.round((val / totalTok) * 100)}%)` : '';
+    const pct = val != null && totalTok > 0 ? ` (${Math.round((val / totalTok) * 100)}%)` : '';
     const rightTxt = cached ? fmtTok(val) : '—';
     row.title = pct;
     row.append(left, el('span', 'donut-val', rightTxt));
@@ -554,19 +685,13 @@ function renderDonut() {
   }
   info.append(legend);
 
-  const cacheRate = totalTok > 0 ? `${Math.round((totalCache / totalTok) * 1000) / 10}%` : '—';
-  const meta = el('div', 'hero-meta');
-  meta.append(
-    el('span', '', `CACHE READ: ${cacheRate}`),
-    el('span', '', `${t('donutEvents')}: ${cached ? totalEvents : '—'}`),
-  );
   if (donutRetryAt.has(donutRange)) {
-    meta.textContent = cached
+    info.append(el('div', 'hero-meta', cached
       ? alertText('Last saved report · Retry with Refresh', 'Báo cáo cũ · Bấm Làm mới để thử lại')
-      : alertText('Report unavailable · Retry with Refresh', 'Thiếu báo cáo · Bấm Làm mới để thử lại');
+      : alertText('Report unavailable · Retry with Refresh', 'Thiếu báo cáo · Bấm Làm mới để thử lại')));
   }
-  info.append(meta);
-  root.append(info);
+  root.append(info, toggle);
+  if (refocus) toggle.querySelector('.on').focus({preventScroll: true});
 }
 
 async function loadDonutData(force = false) {
@@ -606,168 +731,228 @@ function runwayLabel(info) {
   return alertText('May run out in ~', 'Có thể hết sau ~') + time;
 }
 
-function appendInsight(item, info, usedMode) {
-  if (!info) return;
-  const line = trendLine(info.samples, usedMode);
-  const runway = runwayLabel(info);
-  if (!line && !runway) return;
-  const row = el('div', 'trend-row');
-  if (line) {
-    const desc = Math.round(line.first) + '% → ' + Math.round(line.last) + '%';
-    const svg = svgEl('svg', {viewBox: '0 0 64 16', width: 64, height: 16, role: 'img', 'aria-label': desc});
-    const title = svgEl('title');
-    title.textContent = desc;
-    svg.append(title, svgEl('polyline', {points: line.points, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6}));
-    row.append(svg, el('span', '', line.minutes + alertText(' min', ' phút')));
+// Thống nhất một trạng thái ngắn cho mỗi hạn mức. `sev` tô số và thanh, `cls` tô dòng trạng thái.
+// Cảnh báo luôn có ký hiệu và chữ đi kèm. `extra` là dòng phụ, chỉ có khi "Mở xài nốt" trùng với một rủi ro.
+function meterState(p, w, note) {
+  if (p.stale || p.error) return {sev: '', cls: '', text: ''};
+  const spend = note ? alertText('Use up the last ', 'Mở xài nốt ') + note : '';
+  if (!Number.isFinite(w.percentRemaining)) return {sev: '', cls: spend ? 'ok' : '', text: spend};
+  const rem = Math.max(0, Math.min(100, w.percentRemaining));
+  const lowCrit = Number.isFinite(Number(settings.lowQuotaPercent)) ? Number(settings.lowQuotaPercent) : 20;
+  const delta = paceDelta(w.id, w.resetsAt, rem);
+  const over = delta != null && delta <= -5;
+  const insight = quotaInsight(p, w);
+  const calm = spend && !over && rem > 0;
+  const sev = calm ? '' : rem < lowCrit ? 'crit' : rem < Math.min(100, lowCrit + 15) ? 'warn' : '';
+  const risk = text => ({sev, cls: sev === 'crit' ? 'crit' : 'warn', text, extra: spend});
+  if (rem === 0) return {sev, cls: 'crit', text: alertText('Used up', 'Đã hết')};
+  if (insight?.early) return risk(runwayLabel(insight));
+  if (over && settings.showPacing) return risk(t('paceBehind', delta));
+  if (calm) return {sev, cls: 'ok', text: spend};
+  if (sev) return risk(sev === 'crit' ? alertText('Low quota', 'Sắp hết quota') : alertText('Running low', 'Còn ít quota'));
+  if (delta != null && settings.showPacing) {
+    return delta >= 5 ? {sev, cls: 'ok', text: t('paceAhead', delta)} : {sev, cls: '', text: t('paceEven')};
   }
-  if (runway) row.append(el('span', info.early ? 'runway early' : 'runway', runway));
-  item.append(row);
+  return {sev, cls: '', text: runwayLabel(insight)};
 }
 
-function buildProviderCard(id, p) {
-  const card = el('article', id === focusedProvider ? 'p-card focused' : 'p-card');
+const SYMBOLS = {warn: '▲', crit: '!'};
+function statusLine(cls, state, text) {
+  const node = el('div', state ? `${cls} ${state}` : cls);
+  if (SYMBOLS[state]) {
+    const mark = el('span', 'sym', SYMBOLS[state]);
+    mark.setAttribute('aria-hidden', 'true');
+    node.append(mark);
+  }
+  node.append(el('span', '', text));
+  return node;
+}
 
-  const head = el('div', 'p-head');
-  const headLeft = el('div', 'p-head-left');
-  headLeft.append(el('span', `dot ${id}`), el('span', 'p-name', NAMES[id]));
-  if (id === focusedProvider) headLeft.append(el('span', 'p-focus', 'FOCUS'));
-  const srcLabel = p.quotaSource
-    ? p.quotaSource.toUpperCase()
-    : (id === 'codex' ? 'APP-SERVER' : id === 'antigravity' ? 'CLI.USAGE' : 'LOCAL');
-  const sampleMs = Date.parse(p.quotaSampledAt ?? '');
-  const sampleTime = Number.isFinite(sampleMs)
-    ? new Date(sampleMs).toLocaleTimeString(dict().locale, {hour: '2-digit', minute: '2-digit', hour12: false})
-    : '';
-  head.append(headLeft, el('span', 'p-src', sampleTime ? `${srcLabel} · ${sampleTime}` : srcLabel));
-  card.append(head);
+const windowName = id => id === 'session' ? alertText('Session', 'Phiên')
+  : id === 'weekly' ? alertText('Week', 'Tuần') : id.toUpperCase();
 
-  const body = el('div', 'p-body');
-  const windows = (p.windows ?? []).filter((w) => Number.isFinite(w.percentRemaining));
+function quotaRates(p, w) {
+  const paused = p.stale || p.error;
+  const burn = paused ? null : (p.activity?.tempMetrics?.quotaBurnPerHour ?? {})[w.id];
+  // Tính theo phút như giờ đếm ngược. Nếu theo giây, thẻ bị dựng lại mỗi lượt làm mới và nuốt mất cú bấm.
+  const hours = Math.ceil((Date.parse(w.resetsAt) - Date.now()) / 60000) / 60;
+  const safe = hours > 0 && !paused && Number.isFinite(w.percentRemaining)
+    ? Math.floor(Math.max(0, Math.min(100, w.percentRemaining)) / hours * 100) / 100 : null;
+  return {burn: Number.isFinite(burn) ? `${Math.round(burn * 10) / 10} pp/h` : '—', safe: safe == null ? '—' : String(safe)};
+}
+
+function buildMeter(p, w, note) {
+  const paused = p.stale || p.error;
+  const known = Number.isFinite(w.percentRemaining);
+  const rem = known ? Math.max(0, Math.min(100, w.percentRemaining)) : null;
+  const state = meterState(p, w, note?.text);
+  const item = el('div', paused ? 'meter paused' : 'meter');
+  item.dataset.window = w.id;
+
+  const top = el('div', 'meter-top');
+  const big = el('span', state.sev ? `meter-big ${state.sev}` : 'meter-big');
+  const label = quotaLabel(rem, settings);
+  const split = label.indexOf(' ');
+  big.append(el('b', '', split < 0 ? label : label.slice(0, split)));
+  if (split > 0) big.append(' ', el('small', '', label.slice(split + 1)));
+  top.append(el('span', 'meter-lbl', windowName(w.id)), big);
+
+  const gauge = el('div', 'gauge');
+  gauge.title = label;
+  const fill = el('div', state.sev ? `gauge-fill ${state.sev}` : 'gauge-fill');
+  fill.style.width = (known ? settings.usageDisplay === 'used' ? 100 - rem : rem : 0) + '%';
+  gauge.append(fill);
+  const tick = paused || !known ? null : pacingPct(w.id, w.resetsAt);
+  if (Number.isFinite(tick)) {
+    const needle = el('span', 'gauge-needle');
+    // Làm tròn để vạch trôi từng giây không khiến thẻ phải dựng lại.
+    needle.style.left = `${Math.max(1, Math.min(99, Math.round(tick)))}%`;
+    gauge.append(needle);
+    gauge.title = label + ' · ' + alertText('Marker: even pace', 'Vạch: nhịp dùng đều');
+  }
+
+  const sub = el('div', 'meter-sub');
+  const resetsAt = w.resetsAt ?? note?.resetsAt;
+  sub.append(el('span', 'meter-reset', paused && !note ? alertText('Last reading', 'Lần đọc cuối')
+    : known || resetsAt ? fmtReset(resetsAt) : alertText('No data', 'Chưa có dữ liệu')));
+  if (known && !paused) {
+    const {burn, safe} = quotaRates(p, w);
+    const rates = el('span', 'meter-rates', `Burn ${burn} · Safe Burn ${safe}`);
+    rates.title = ratesHint();
+    sub.append(rates);
+  }
+  item.append(top, gauge, sub);
+  if (state.text) item.append(statusLine('meter-state', state.cls, state.text));
+  if (state.extra || paused && note) item.append(statusLine('meter-state', 'ok', alertText('Use up the last ', 'Mở xài nốt ') + note.text));
+  return item;
+}
+
+const ratesHint = () => alertText('Percentage points per hour · Safe Burn lasts until reset',
+  'Điểm % mỗi giờ · Safe Burn là mức đủ đến lần cấp lại');
+
+function cacheState(p) {
   const act = p.activity ?? {};
   const m = act.tempMetrics ?? {};
-  const rates = m.quotaBurnPerHour ?? {};
-
-  if (!windows.length) {
-    const srcHint = id === 'antigravity' ? 'CLI agy /usage' : t('providerQuotaSrc');
-    body.append(el('div', 'p-empty', t('quotaNoData', p.error || srcHint)));
-    if (id === 'claude') body.append(el('div', 'meter-sub', t('desktopUsage')));
-  } else {
-    if (p.stale && p.error) {
-      body.append(el('div', 'p-stale-note', p.error));
-    }
-    for (const w of windows) {
-      const rem = Math.max(0, Math.min(100, w.percentRemaining));
-      const usedMode = settings.usageDisplay === 'used';
-      const val = usedMode ? 100 - rem : rem;
-      const lowCrit = Number.isFinite(Number(settings.lowQuotaPercent)) ? Number(settings.lowQuotaPercent) : 20;
-      const lowWarn = Math.min(100, lowCrit + 15);
-      const sev = rem < lowCrit ? 'crit' : rem < lowWarn ? 'warn' : '';
-
-      const item = el('div', 'meter-item');
-      const top = el('div', 'meter-top');
-      const topLeft = el('div', 'meter-top-left');
-      const wTitle = w.id === 'session' ? alertText('Session','Phiên') : w.id === 'weekly' ? alertText('Week','Tuần') : w.id.toUpperCase();
-      topLeft.append(el('span', 'meter-lbl', wTitle));
-
-      const forecast = p.stale || p.error ? null : pacingForecast(w.id, w.resetsAt, rem);
-      if (forecast) topLeft.append(el('span', `pace-tag ${forecast.cls}`, forecast.text));
-
-      top.append(topLeft, el('span', `meter-big ${sev}`, quotaLabel(rem,settings)));
-      item.append(top);
-
-      const gauge = el('div', 'gauge');
-      const fill = el('div', `gauge-fill ${sev}`);
-      fill.style.width = val + '%';
-      gauge.title = quotaLabel(rem, settings);
-      gauge.append(fill);
-
-      const pTick = p.stale || p.error ? null : pacingPct(w.id, w.resetsAt);
-      if (Number.isFinite(pTick)) {
-        const needle = el('span', 'gauge-needle');
-        needle.style.left = `${Math.max(1, Math.min(99, pTick))}%`;
-        gauge.append(needle);
-      }
-      item.append(gauge);
-
-      const sub = el('div', 'meter-sub');
-      const rateVal = w.id === 'session' ? rates.session : w.id === 'weekly' ? rates.weekly : null;
-      const burnTxt = Number.isFinite(rateVal) ? `${Math.round(rateVal * 10) / 10} pp/h` : '';
-      sub.append(el('span', '', p.stale || p.error ? alertText('Last reading','Lần đọc cuối') : fmtReset(w.resetsAt)), el('span', '', p.stale || p.error ? '' : burnTxt));
-      const hours=(Date.parse(w.resetsAt)-Date.now())/3600000;
-      const safe=hours>0 && !p.stale && !p.error ? Math.floor(rem/hours*100)/100 : null;
-      const ratesLabel=sub.lastElementChild;
-      ratesLabel.textContent=[!p.stale&&!p.error&&burnTxt?'Burn '+burnTxt:'Burn —',safe!=null?'Safe Burn '+safe:''].filter(Boolean).join(' · ');
-      ratesLabel.title=alertText('Percentage points per hour · Safe Burn lasts until reset','Điểm % mỗi giờ · Safe Burn là mức đủ đến lần cấp lại');
-      item.append(sub);
-
-      appendInsight(item, quotaInsight(p, w), usedMode);
-      body.append(item);
-    }
-    if (p.quotaSource === 'desktop') body.append(el('div', 'meter-sub', t('desktopReset')));
-  }
-  card.append(body);
-
-  const isOpen = openTemp.has(id);
-  const acc = el('div', isOpen ? 'temp-acc open' : 'temp-acc');
   const coldSecs = (Number(settings.coldRiskMinutes) || 5) * 60;
   const warmPct = Number.isFinite(Number(settings.warmCachePercent)) ? Number(settings.warmCachePercent) : 75;
   const coldPct = Number.isFinite(Number(settings.coldCachePercent)) ? Number(settings.coldCachePercent) : 40;
   const isColdRisk = Number.isFinite(m.idleSeconds) ? m.idleSeconds > coldSecs : m.coldRisk === true;
-  let stateLabel = 'READY';
-  let stateWarn = false;
   if (isColdRisk) {
-    stateWarn = !Number.isFinite(m.idleSeconds)||m.idleSeconds<Math.max(3600,coldSecs*2);
-    stateLabel = stateWarn?'COLD-RISK':alertText('Idle','Nghỉ');
-  } else if (Number.isFinite(m.cacheHitPercent)) {
-    if (m.cacheHitPercent >= Math.max(95,warmPct)) stateLabel='HOT';
-    else if (m.cacheHitPercent >= warmPct) stateLabel = 'WARM';
-    else if (m.cacheHitPercent < coldPct) {
-      stateLabel = 'COLD';
-      stateWarn = true;
-    } else stateLabel = 'OK';
-  } else if (act.temp) {
-    stateLabel = String(act.temp).toUpperCase();
+    const warn = !Number.isFinite(m.idleSeconds) || m.idleSeconds < Math.max(3600, coldSecs * 2);
+    return {label: warn ? 'COLD-RISK' : alertText('Idle', 'Nghỉ'), warn};
   }
-  const cacheTxt = Number.isFinite(m.cacheHitPercent) ? `Cache ${Math.round(m.cacheHitPercent * 10) / 10}%` : 'Cache —';
-  const idleTxt = `Idle ${fmtIdle(m.idleSeconds)}`;
+  if (Number.isFinite(m.cacheHitPercent)) {
+    if (m.cacheHitPercent >= Math.max(95, warmPct)) return {label: 'HOT', warn: false};
+    if (m.cacheHitPercent >= warmPct) return {label: 'WARM', warn: false};
+    return m.cacheHitPercent < coldPct ? {label: 'COLD', warn: true} : {label: 'OK', warn: false};
+  }
+  return {label: act.temp ? String(act.temp).toUpperCase() : 'READY', warn: false};
+}
 
-  const toggleBtn = el('button', 'temp-toggle');
-  toggleBtn.type = 'button';
-  toggleBtn.setAttribute('aria-expanded',String(isOpen));
-  toggleBtn.append(
-    el('span', stateWarn ? 'temp-summary cold' : 'temp-summary', `${stateLabel} · ${cacheTxt} · CTX ${Number.isFinite(m.contextPercent)?Math.round(m.contextPercent)+'%':'—'} · ${idleTxt}`),
-    el('span', 'chev', '⌄'),
-  );
-  toggleBtn.onclick = () => {
-    if (openTemp.has(id)) openTemp.delete(id);
-    else openTemp.add(id);
-    acc.classList.toggle('open', openTemp.has(id));
-    toggleBtn.setAttribute('aria-expanded',String(openTemp.has(id)));
-  };
-  acc.append(toggleBtn);
-
-  const accBody = el('div', 'temp-body');
-  const fmtRate = (v) => (Number.isFinite(v) ? String(Math.round(v * 10) / 10) : '—');
-  const grid = el('div', 'readout-grid');
+// Phần mở rộng: Burn, Safe Burn, đường 30 phút theo từng hạn mức và chỉ số cache của agent.
+function buildDetails(p, windows, cache) {
+  const m = p.activity?.tempMetrics ?? {};
+  const more = el('div', 'card-more');
+  const rates = el('div', 'more-rates');
+  for (const w of windows) {
+    const col = el('div', 'more-col');
+    const {burn, safe} = quotaRates(p, w);
+    const row = (key, value) => {
+      const line = el('div', 'more-row');
+      line.append(el('span', '', key), typeof value === 'string' ? el('b', '', value) : value);
+      return line;
+    };
+    const burnRow = row('Burn', burn), safeRow = row('Safe Burn', safe === '—' ? safe : safe + ' pp/h');
+    burnRow.title = safeRow.title = ratesHint();
+    burnRow.classList.add('more-burn');
+    safeRow.classList.add('more-burn');
+    col.append(el('strong', '', windowName(w.id)), burnRow, safeRow);
+    const line = trendLine(quotaInsight(p, w)?.samples ?? [], settings.usageDisplay === 'used');
+    if (line) {
+      const desc = Math.round(line.first) + '% → ' + Math.round(line.last) + '% ' + quotaLabel(0, settings).split(' ').slice(1).join(' ');
+      const svg = svgEl('svg', {viewBox: '0 0 64 16', width: 64, height: 16, role: 'img', 'aria-label': desc});
+      const title = svgEl('title');
+      title.textContent = desc;
+      svg.append(title, svgEl('polyline', {points: line.points, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6}));
+      col.append(row(line.minutes + alertText(' min', ' phút'), svg));
+    }
+    rates.append(col);
+  }
   const ctxWarnPct = Number.isFinite(Number(settings.contextWarnPercent)) ? Number(settings.contextWarnPercent) : 80;
-  const ctxHigh = Number.isFinite(m.contextPercent) && m.contextPercent >= ctxWarnPct;
-  const cells = [
-    ['STATE', stateLabel, stateWarn],
-    ['CACHE HIT', Number.isFinite(m.cacheHitPercent) ? `${Math.round(m.cacheHitPercent * 10) / 10}%` : '—', false],
-    ['IDLE', fmtIdle(m.idleSeconds), false],
-    ['CONTEXT', Number.isFinite(m.contextPercent) ? `${Math.round(m.contextPercent * 10) / 10}%` : '—', ctxHigh],
-    ['TOK / TURN', fmtTok(m.tokensPerTurn), false],
-    ['BURN PP/H', `${fmtRate(rates.session)} / ${fmtRate(rates.weekly)}`, false],
-  ];
-  for (const [k, v, accent] of cells) {
+  const pct = value => Number.isFinite(value) ? `${Math.round(value * 10) / 10}%` : '—';
+  const grid = el('div', 'readout-grid');
+  for (const [key, value, warn] of [
+    [alertText('State', 'Trạng thái'), cache.label, cache.warn],
+    ['Cache hit', pct(m.cacheHitPercent), false],
+    ['Idle', fmtIdle(m.idleSeconds), false],
+    ['Context', pct(m.contextPercent), Number.isFinite(m.contextPercent) && m.contextPercent >= ctxWarnPct],
+    ['Tok / turn', fmtTok(m.tokensPerTurn), false],
+  ]) {
     const cell = el('div', 'readout-cell');
-    cell.append(el('span', 'r-k', k), el('span', accent ? 'r-v accent' : 'r-v', v));
+    cell.append(el('span', 'r-k', key), warn ? statusLine('r-v', 'warn', value) : el('div', 'r-v', value));
     grid.append(cell);
   }
-  accBody.append(grid);
-  acc.append(accBody);
-  card.append(acc);
+  more.append(rates, grid);
+  return more;
+}
 
+// `row` là một dòng của Pulse.rows(). `noteFor(window)` trả lời nhắc "Mở xài nốt" còn hiệu lực.
+function buildProviderCard(row, noteFor, stamp) {
+  const {id, fresh} = row;
+  const p = fresh ? row.p : {...row.p, stale: true, activity: {}};
+  const card = el('article', 'source ' + id);
+  card.id = 'source-' + id;
+
+  const found = (p.windows ?? []).filter(w => Number.isFinite(w.percentRemaining));
+  const main = ['session', 'weekly'].map(key => found.find(w => w.id === key) ?? {id: key});
+  const windows = [...main, ...found.filter(w => !main.includes(w))];
+  const hasData = found.length > 0;
+  const cache = cacheState(p);
+
+  const head = el(fresh ? 'button' : 'div', 'card-head');
+  const name = el('strong');
+  name.append(el('i', 'dot ' + id), el('span', '', NAMES[id]));
+  head.append(name);
+  if (fresh && cache.warn) {
+    const idle = fmtIdle(p.activity?.tempMetrics?.idleSeconds);
+    const chip = statusLine('chip', 'warn', cache.label + (idle === '—' ? '' : ' · ' + idle));
+    chip.title = alertText('Cache may be cold. Open details for cache and context.', 'Cache có thể đã nguội. Mở chi tiết để xem cache và ngữ cảnh.');
+    head.append(chip);
+  } else if (!fresh && hasData) head.append(statusLine('chip', 'warn', stamp));
+  else if (stamp) head.append(el('small', '', stamp));
+  card.append(head);
+
+  const notes = Object.fromEntries(main.map(w => [w.id, noteFor(w.id)]));
+  if (!hasData && !Object.values(notes).some(Boolean)) {
+    const body = el('div', 'card-empty');
+    body.append(el('div', '', t('quotaNoData', p.error || (id === 'antigravity' ? 'CLI agy /usage' : t('providerQuotaSrc')))));
+    if (id === 'claude') body.append(el('div', '', t('desktopUsage')));
+    card.append(body);
+  } else {
+    const meters = el('div', 'meters');
+    for (const w of windows) meters.append(buildMeter(p, w, notes[w.id]));
+    card.append(meters);
+    if (p.stale && p.error) card.append(statusLine('card-note', 'warn', p.error));
+    if (p.quotaSource === 'desktop') card.append(el('div', 'card-note', t('desktopReset')));
+  }
+
+  if (fresh) {
+    const key = 'qp-more-' + id;
+    const more = buildDetails(p, windows, cache);
+    more.id = 'more-' + id;
+    more.hidden = localStorage.getItem(key) !== 'open';
+    head.type = 'button';
+    head.append(el('span', 'chev'));
+    head.setAttribute('aria-controls', more.id);
+    head.setAttribute('aria-expanded', String(!more.hidden));
+    head.title = alertText('Burn, 30-minute trend and cache', 'Burn, diễn biến 30 phút và cache');
+    head.onclick = () => {
+      more.hidden = !more.hidden;
+      head.setAttribute('aria-expanded', String(!more.hidden));
+      localStorage.setItem(key, more.hidden ? 'closed' : 'open');
+    };
+    card.append(more);
+  }
   return card;
 }
 
@@ -775,7 +960,7 @@ function renderOverview() {
   Pulse.render();
 }
 
-function renderAgentIcon(provider, status) {
+function renderAgentIcon(provider) {
   const wrap = el('div', 'agent-icon-wrap');
   const svg = svgEl('svg', { class: `agent-svg ${provider}`, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
   if (provider === 'codex') {
@@ -797,7 +982,7 @@ function renderAgentIcon(provider, status) {
       svgEl('path', { d: 'M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2Z' }),
     );
   }
-  wrap.append(svg, el('span', `status-dot ${status}`));
+  wrap.append(svg);
   return wrap;
 }
 
@@ -844,12 +1029,12 @@ function renderActivity() {
       if (effStatus === 'idle' && liveCold) effStatus = 'cold_risk';
       else if (effStatus === 'cold_risk' && !liveCold) effStatus = 'idle';
     }
-    const card = el('article', `act-card ${effStatus}`);
-    card.append(renderAgentIcon(s.provider, effStatus));
+    const card = el('article', 'act-card');
+    card.append(renderAgentIcon(s.provider));
 
     const main = el('div', 'act-main');
     const top = el('div', 'act-top');
-    top.append(el('span', 'act-title', settings.privacyMode ? SHORT_NAMES[s.provider] : s.title), el('span', `act-badge ${effStatus}`, badgeText(effStatus)));
+    top.append(el('span', 'act-title', settings.privacyMode ? SHORT_NAMES[s.provider] : s.title), statusLine('act-badge ' + effStatus, effStatus === 'cold_risk' ? 'warn' : '', badgeText(effStatus)));
     main.append(top);
 
     const metaParts = settings.privacyMode ? [] : [SHORT_NAMES[s.provider] || s.provider];
@@ -897,7 +1082,8 @@ function persistSettings(patch) {
     }
     applyTheme();
     applyStaticLabels();
-    renderSettings();
+    // Đổi chế độ màu không dựng lại tab Cảnh báo, giữ vị trí cuộn và ô đang nhập.
+    renderSettings(!('appearance' in patch));
     renderDonut();
     renderOverview();
     renderActivity();
@@ -933,7 +1119,7 @@ function renderSettings(updateNav = true) {
   root.replaceChildren();
   let list;
 
-  const addSeg = (title, desc, key, options) => {
+  const addSeg = (title, desc, key, options, current = settings[key]) => {
     const row = el('div', 's-row');
     const left = el('div');
     left.append(el('strong', '', title), el('small', '', desc));
@@ -941,9 +1127,9 @@ function renderSettings(updateNav = true) {
     seg.setAttribute('role','group');
     seg.setAttribute('aria-label',title);
     for (const [val, lbl] of options) {
-      const btn = el('button', settings[key] === val ? 's-opt on' : 's-opt', lbl);
+      const btn = el('button', current === val ? 's-opt on' : 's-opt', lbl);
       btn.type = 'button';
-      btn.setAttribute('aria-pressed', String(settings[key] === val));
+      btn.setAttribute('aria-pressed', String(current === val));
       btn.onclick = () => persistSettings({ [key]: val });
       seg.append(btn);
     }
@@ -969,7 +1155,7 @@ function renderSettings(updateNav = true) {
     const row = el('div', 's-row');
     const left = el('div');
     left.append(el('strong', '', title), el('small', '', desc));
-    const seg = el('div', 's-seg');
+    const seg = el('div', 's-multi');
     for (const id of ORDER) {
       const on = settings[key].includes(id);
       const btn = el('button', on ? 's-opt on' : 's-opt', SHORT_NAMES[id]);
@@ -1045,6 +1231,23 @@ function renderSettings(updateNav = true) {
   addSeg(tr('Percentage display','Hiển thị phần trăm'), tr('App, Dock, tray and shared text','Ứng dụng, Dock, khay và nội dung chia sẻ'), 'usageDisplay', [['left', tr('Left','Còn')], ['used', tr('Used','Đã dùng')]]);
   addSeg(tr('Reset time','Giờ cấp lại'), '', 'resetDisplay', [['countdown', '3h14m'], ['clock', '13:28']]);
   addSwitch(tr('Pace marker','Vạch nhịp sử dụng'), '', 'showPacing');
+  if (quotaPriority !== null) {
+    const title = tr('Surplus quota first','Ưu tiên quota dư');
+    const row = el('div', 's-row');
+    const left = el('div');
+    left.append(el('strong', '', title), el('small', '', tr('Lets agents know which AI has plenty of weekly quota about to expire','Cho agent biết AI nào còn nhiều quota tuần sắp hết hạn')));
+    const sw = el('button', 'sw');
+    sw.id = 'quota-priority';
+    sw.type = 'button';
+    sw.setAttribute('role','switch');
+    sw.setAttribute('aria-label', title);
+    sw.onclick = togglePriority;
+    row.append(left, sw);
+    const extra = el('div', 'prio-extra');
+    extra.id = 'priority-extra';
+    list.append(row, extra);
+    renderPriority();
+  }
 
   if (dockStatus !== 'unsupported') {
     list = preferenceGroup(root, 'dock', 'Dock Widgets');
@@ -1087,6 +1290,11 @@ function renderSettings(updateNav = true) {
         addMulti(tr('Pinned providers','Nguồn ghim'), '', 'pinnedProviders');
         list.lastElementChild.classList.add('dependent');
       }
+      addSeg(tr('Dock on the left or right','Dock ở cạnh trái hoặc phải'),
+        tr('In the Dock moves to the top bar when there is no room. Top bar uses the main display.',
+          'Trong Dock chuyển lên thanh trên khi hết chỗ. Thanh trên chỉ có ở màn hình chính.'), 'sideDock',
+        [['top', tr('Top bar','Thanh trên')], ['bottom', tr('Bottom bar','Thanh dưới')], ['dock', tr('In the Dock','Trong Dock')]],
+        settings.sideDock ?? 'top');
       addSelect(tr('Widget density','Mật độ widget'), '', 'dockDensity',
         [['auto', tr('Auto', 'Tự động')], ['full', tr('Full', 'Đầy đủ')], ['compact', tr('Compact', 'Thu gọn')], ['minimal', tr('Minimal', 'Tối giản')]]);
       const screens = [['primary', tr('Primary', 'Màn hình chính')], ['focus', tr('Follow window', 'Theo cửa sổ')]];
@@ -1101,7 +1309,8 @@ function renderSettings(updateNav = true) {
   }
 
   list = preferenceGroup(root, 'appearance', tr('Language & appearance','Ngôn ngữ và giao diện'), false,
-    settings.language.toUpperCase() + ' · ' + Desktop.themeName());
+    settings.language.toUpperCase() + ' · ' + Desktop.themeName() + ' · ' +
+      ({light: tr('Light','Sáng'), system: tr('System','Hệ thống')}[settings.appearance] || tr('Dark','Tối')));
   addSeg(tr('Language','Ngôn ngữ'), '', 'language', [['en', 'EN'], ['vi', 'VI']]);
   addSeg(tr('Appearance','Chế độ màu'),'','appearance',[['dark',tr('Dark','Tối')],['light',tr('Light','Sáng')],['system',tr('System','Hệ thống')]]);
   Desktop.swatches(list);
@@ -1152,7 +1361,7 @@ async function refresh(forceDonut = false) {
     renderOverview();
     renderActivity();
     loadDonutData(forceDonut);
-    if(document.querySelector('#view-report.active')||document.querySelector('#mini-history').open)Desktop.history(forceDonut);
+    if(document.querySelector('#view-report.active,#view-overview.active'))Desktop.history(forceDonut);
     const ts = new Date(latestSnapshot.updatedAt).toLocaleTimeString(dict().locale, { hour12: false });
     status.closest('footer').hidden=!saveFailed;
     status.textContent = saveFailed ? t('saveErr') : t('updatedAt', ts);
@@ -1196,6 +1405,7 @@ async function init() {
       if (target === 'settings') {
         renderAlertNav();
         checkDock();
+        checkPriority();
         window.__TAURI__.core.invoke('monitor_count').then(count => {
           if (count !== monitorCount && Number.isInteger(count)) {
             monitorCount = count;
@@ -1203,6 +1413,7 @@ async function init() {
           }
         }).catch(() => {});
       }
+      if (target === 'overview') Desktop.history();
       if (target === 'report' && window.__loadQuotaReport) {Desktop.history();window.__loadQuotaReport();}
     };
   });
@@ -1213,7 +1424,9 @@ async function init() {
   if(action === 'offer-dock') offerDock();
   else if(action)window.quickAction(action);
   window.addEventListener('focus', checkDock);
+  window.addEventListener('focus', checkPriority);
   document.addEventListener('visibilitychange', checkDock);
+  document.addEventListener('visibilitychange', checkPriority);
   document.addEventListener('visibilitychange', () => refresh(false));
   setInterval(() => refresh(false), 2000);
 }

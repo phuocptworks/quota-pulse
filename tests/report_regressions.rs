@@ -120,3 +120,56 @@ fn sparse_claude_and_anti() {
         assert_eq!(v["diagnostics"]["readErrors"], 1);
     }
 }
+
+#[test]
+fn anti_default_roots_merge_copies_and_keep_distinct_steps() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let report = || {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_quota-pulse"))
+            .env("HOME", home)
+            .env("XDG_CACHE_HOME", home)
+            .env("CODEX_HOME", home)
+            .env("CLAUDE_CONFIG_DIR", home)
+            .args([
+                "report",
+                "--from",
+                "2026-12-28",
+                "--to",
+                "2026-12-28",
+                "--offset",
+                "420",
+            ])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let data: Value = serde_json::from_slice(&output.stdout).unwrap();
+        data["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["provider"] == "antigravity")
+            .unwrap()
+            .clone()
+    };
+    assert!(report()["tokens"].is_null());
+    let write = |dir: &str, steps: &[u32]| {
+        let logs = home.join(dir).join(".system_generated/logs");
+        fs::create_dir_all(&logs).unwrap();
+        let mut file = fs::File::create(logs.join("transcript.jsonl")).unwrap();
+        for step in steps {
+            let row = json!({"type":"PLANNER_RESPONSE","created_at":"2026-12-28T01:00:00Z","step_index":step,"input_tokens":2,"output_tokens":3,"cache_read_tokens":5});
+            writeln!(file, "{row}").unwrap();
+        }
+    };
+    write(".gemini/antigravity/brain/a", &[1]);
+    assert_eq!(report()["tokens"]["total"], 10);
+    write(".gemini/antigravity-cli/brain/a", &[1, 2]);
+    write(".config/orca/agy-sessions/profile/brain/b", &[1]);
+    for _ in 0..2 {
+        let p = report();
+        assert_eq!(p["sourceFiles"], 3);
+        assert_eq!(p["events"], 3);
+        assert_eq!(p["tokens"]["total"], 30);
+    }
+}

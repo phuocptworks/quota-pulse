@@ -4,7 +4,7 @@ Quota Pulse gọi trực tiếp `agy -p "/usage" --output-format json` trong Bub
 
 ### Cô lập và phục hồi
 
-- **Cấu hình** — Tiến trình con nhìn thấy thư mục `~/.gemini/config` trống và làm việc trong thư mục tạm riêng. Cách này che cấu hình MCP và plugin trong đường dẫn đó trong lúc lấy quota. Chưa xác nhận mọi đường dẫn cấu hình hay mọi kết nối MCP từ xa của CLI. Các phiên Anti khác giữ nguyên cấu hình. Bubblewrap dùng chung mạng và phần lớn hệ thống tệp với máy chủ nên không phải môi trường để chạy mã không tin cậy.
+- **Cấu hình** — Tiến trình con nhìn thấy thư mục `~/.gemini/config` trống và làm việc trong thư mục tạm riêng. Cách này che cấu hình MCP và plugin trong đường dẫn đó trong lúc lấy quota. Ngày 25/12/2026, phép thử với `agy` 1.6.4 đặt một MCP stdio và một MCP HTTP giả trong cấu hình. Khi không che, CLI mở cả hai. Khi che như app, CLI không mở cái nào và vẫn trả đủ quota. Chưa kiểm tra MCP do tài khoản hoặc tổ chức quản lý từ máy chủ. Các phiên Anti khác giữ nguyên cấu hình. Bubblewrap dùng chung mạng và phần lớn hệ thống tệp với máy chủ nên không phải môi trường để chạy mã không tin cậy.
 - **Phụ thuộc** — Gói Debian cần `bubblewrap` và quyền tạo namespace. Khi khởi tạo thất bại, adapter báo lỗi và không gọi CLI bên ngoài môi trường cô lập.
 - **Tiến trình** — Mỗi lượt CLI có hạn 15 giây kể cả khi đóng stdout sớm. Mỗi luồng stdout và stderr có giới hạn 128 KiB. Adapter chỉ lưu kết quả đã phân tích hoặc loại lỗi, không lưu hai luồng thô.
 - **Đồng thời** — Dưới thư mục cache của Quota Pulse, `antigravity/lock` và `antigravity/sample.json` phối hợp các tiến trình của cùng người dùng. Chỉ lượt đọc đã bắt đầu trước khi lấy xong mẫu mới được dùng chung kết quả thành công đó.

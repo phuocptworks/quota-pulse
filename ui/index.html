@@ -20,6 +20,7 @@
     <div class="whead-right">
       <button id="privacy" disabled></button>
       <button id="refresh" data-icon="refresh"></button>
+      <button id="theme-toggle" data-icon="sun"></button>
       <button data-view="settings" data-icon="settings"></button>
       <button id="expand"></button>
     </div>
@@ -31,13 +32,13 @@
   </div>
   <main class="wbody">
     <section id="view-overview" class="view active">
-      <div id="hero-donut" class="hero-card"></div>
+      <section id="tokens" class="panel" aria-labelledby="tokens-title"><h2 id="tokens-title"></h2><div id="hero-donut" class="hero-card"></div></section>
+      <section id="mini-history" class="panel" aria-labelledby="history-title"><h2 id="history-title"></h2><div id="summary-chart"></div></section>
       <div class="forecast"><button id="advice" aria-expanded="false"></button>
         <button id="to-share"></button><button id="to-handoff"></button></div>
       <div id="guide" hidden></div>
-      <div id="timeline"></div>
       <div id="sources"></div>
-      <details id="mini-history"><summary></summary><div id="summary-chart"></div></details>
+      <div id="timeline"></div>
     </section>
         <section class="view" id="view-handover">
       <button id="reveal" hidden></button>

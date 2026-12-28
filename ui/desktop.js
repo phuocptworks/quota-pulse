@@ -6,6 +6,9 @@ const Desktop = (()=>{
     const light=settings.appearance==='light'||settings.theme==='paper'||(settings.appearance==='system'&&matchMedia('(prefers-color-scheme: light)').matches);
     document.documentElement.dataset.theme=settings.theme==='paper'?'obsidian':settings.theme;
     document.documentElement.dataset.light=String(light);
+    // Nút trên thanh đầu hiện chế độ sẽ chuyển sang.
+    $('theme-toggle').dataset.icon=light?'moon':'sun';
+    Pulse.labels();
     sizeLabel();
   }
   function swatches(list){
@@ -34,7 +37,7 @@ const Desktop = (()=>{
   }
   function sizeLabel(){
     const full=innerWidth>=850,button=$('expand');
-    button.textContent=full?'⤡':'⤢';
+    button.replaceChildren(Pulse.icon(full?'shrink':'expand'));
     button.dataset.label=full?tr('Compact','Thu gọn'):tr('Full View','Mở rộng');
     button.title=full?tr('Switch to compact view','Chuyển sang cửa sổ thu gọn'):tr('Expand to full view','Chuyển sang cửa sổ đầy đủ');
     button.setAttribute('aria-label',button.title);
@@ -45,10 +48,7 @@ const Desktop = (()=>{
     const restore=(layout)=>invoke('window_layout',layout).catch(()=>notice(tr('Could not resize','Không đổi được kích thước')));
     const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}};
     const saved=load('qp-window');
-    if(saved)restore({...saved,width:saved.width>=850?854:490});
-    const wide=matchMedia('(min-width:850px)');
-    const adapt=()=>{$('mini-history').open=wide.matches};
-    wide.addEventListener('change',adapt);adapt();
+    if(saved)restore({...saved,width:saved.width>=850?854:560});
     async function remember(){
       if(document.hidden||pending||innerWidth<360||innerHeight<460)return;
       pending=true;
@@ -66,13 +66,13 @@ const Desktop = (()=>{
     setInterval(remember,1500);
     let resize;
     window.addEventListener('resize',()=>{sizeLabel();clearTimeout(resize);resize=setTimeout(remember,350)});
+    $('theme-toggle').onclick=()=>persistSettings({appearance:document.documentElement.dataset.light==='true'?'dark':'light'});
     $('expand').onclick=async()=>{
       await remember();
       const full=innerWidth>=850;
       const value=load(full?'qp-compact':'qp-full');
-      await restore({width:full?490:854,height:value?.height??(full?680:820),position:null});
+      await restore({width:full?560:854,height:value?.height??(full?880:820),position:null});
     };
-    $('mini-history').ontoggle=()=>{if($('mini-history').open)history()};
     window.quickAction=async action=>{
       if(action==='copy'){await refresh(false);Pulse.quickCopy();}
       else if(action==='refresh')refresh(true);
@@ -86,9 +86,15 @@ const Desktop = (()=>{
     const span=Math.max(...live.map(r=>r.limits[0].reset-now),3600000);
     root.replaceChildren();
     if(!live.length)return;
-    const ticks=el('div','ticks');
-    for(let i=0;i<=4;i++)ticks.append(el('span','',new Date(now+span*i/4).toLocaleTimeString(dict().locale,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})));
-    root.append(ticks);
+    // Tên trục và chú giải nằm cùng một dòng, mốc giờ đặt đúng vạch lưới 25%.
+    const head=el('div','lane-key');
+    head.append(el('strong','',tr('Session timeline','Dòng thời gian phiên')));
+    for(const [cls,text] of [['wait',tr('Wait','Chờ')],['uncertain',tr('No estimate','Chưa đủ mẫu')],['reset',tr('Reset','Cấp lại')]]){
+      const key=el('span','',text);
+      key.prepend(el('i','key-'+cls));
+      head.append(key);
+    }
+    root.append(head);
     for(const {id,limits,p} of live.sort((a,b)=>ORDER.indexOf(a.id)-ORDER.indexOf(b.id))){
       const w=limits[0],insight=quotaInsight(p,p.windows.find(x=>x.id==='session'));
       const lane=el('div','lane'),track=el('div','rail'),line=el('div','segment');
@@ -104,9 +110,23 @@ const Desktop = (()=>{
       lane.title=fmtReset(new Date(w.reset).toISOString())+' · '+(!w.rem?tr('Exhausted','Đã hết'):runwayLabel(insight)||tr('No estimate','Chưa đủ mẫu'));
       root.append(lane);
     }
-    root.append(el('small','',tr('Session   ·   ┊ No estimate   ·   ▧ Wait   ·   ┃ Reset','Phiên   ·   ┊ Chưa đủ mẫu   ·   ▧ Chờ   ·   ┃ Cấp lại')));
+    const ticks=el('div','ticks');
+    for(let i=0;i<=4;i++)ticks.append(el('span','',new Date(now+span*i/4).toLocaleTimeString(dict().locale,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})));
+    root.append(ticks);
   }
-  let renderKey="",cursorAt=null,metric=1,span=6,provider='all',report=null,usage=[],stamp=0,loading=false,failed=false;
+  let renderKey="",cursorAt=null,metric=1,quotaMode='session',span=6,provider='all',report=null,usage=[],weekly=null,stamp=0,loading=false,failed=false;
+  function fmtSpan(sec){
+    const totalMin=Math.max(1,Math.ceil(sec/60));
+    const d=Math.floor(totalMin/1440),h=Math.floor((totalMin%1440)/60),m=totalMin%60;
+    if(settings.language==='vi'){
+      if(d>0)return h>0?`${d} ngày ${h} giờ`:`${d} ngày`;
+      if(h>0)return m>0?`${h} giờ ${m} phút`:`${h} giờ`;
+      return `${m} phút`;
+    }
+    if(d>0)return h>0?`${d}d ${h}h`:`${d}d`;
+    if(h>0)return m>0?`${h}h ${m}m`:`${h}h`;
+    return `${m}m`;
+  }
   async function history(force=false){
     if(loading)return;
     if(!force&&Date.now()-stamp<60000)return;
@@ -120,12 +140,16 @@ const Desktop = (()=>{
     const end=new Date(),start=new Date();
     start.setDate(start.getDate()-7);
     try{
-      const [raw,points]=await Promise.all([invoke('run_report',{args:['--from',fmtDateLocal(start),'--to',fmtDateLocal(end),'--offset',String(-end.getTimezoneOffset())]}),invoke('quota_history').catch(()=>null)]);
+      const [raw,points,week]=await Promise.all([
+        invoke('run_report',{args:['--from',fmtDateLocal(start),'--to',fmtDateLocal(end),'--offset',String(-end.getTimezoneOffset())]}),
+        invoke('quota_history').catch(()=>null),
+        invoke('weekly_history').catch(()=>null),
+      ]);
       const next=JSON.parse(raw);
-      const key=JSON.stringify([next.providers.map(p=>p.series),points,Math.floor(Date.now()/300000),settings.language]);
+      const key=JSON.stringify([next.providers.map(p=>p.series),points,week,Math.floor(Date.now()/300000),settings.language]);
       stamp=Date.now();
       if(key===renderKey&&!failed)return;
-      renderKey=key;report=next;usage=points;failed=false;
+      renderKey=key;report=next;usage=points;weekly=week;failed=false;
     }catch{failed=true;stamp=Date.now();}
     finally{loading=false;}
     plot();
@@ -144,8 +168,10 @@ const Desktop = (()=>{
       const oldChart=root.querySelector('svg.chart');
       if(oldChart)dotObserver.unobserve(oldChart);
       const refocus=oldChart && document.activeElement===oldChart;
+      const isWeekly=metric===0&&quotaMode==='weekly';
+      const controlsKey=JSON.stringify([settings.language,provider,metric,quotaMode,span]);
       const saved=root.querySelector('.chart-controls');
-      const same=saved&&saved.dataset.key===JSON.stringify([settings.language,provider,metric,span]);
+      const same=saved&&saved.dataset.key===controlsKey;
       for(const child of [...root.children])if(!same||child!==saved)child.remove();
       const top=el('div','chart-controls'),select=el('select');
       select.setAttribute('aria-label',tr('Source','Nguồn'));
@@ -160,21 +186,32 @@ const Desktop = (()=>{
         }
         return box;
       };
-      top.append(group([[0,'Quota'],[1,'Token'],[2,'Cache'],[3,'Output']],metric,x=>metric=x),select,
-        group([[1,'1H'],[6,'6H'],[24,'24H'],[168,'7D']],span,x=>span=x));
-      top.dataset.key=JSON.stringify([settings.language,provider,metric,span]);
+      const spans=isWeekly?[[24,'24H'],[168,'7D'],[720,'30D']]:[[1,'1H'],[6,'6H'],[24,'24H'],[168,'7D']];
+      top.append(group([[0,'Quota'],[1,'Token'],[2,'Cache'],[3,'Output']],metric,x=>{
+        metric=x;
+        if(metric!==0&&span>168)span=168;
+        if(metric===0&&quotaMode==='weekly'&&span<24)span=168;
+      }));
+      if(metric===0)top.append(group([['session',tr('Session','Phiên')],['weekly',tr('Weekly','Tuần')]],quotaMode,x=>{
+        quotaMode=x;
+        if(x==='weekly')span=168;
+        else if(span>168)span=168;
+      }));
+      top.append(select,group(spans,span,x=>span=x));
+      top.dataset.key=controlsKey;
       if(!same)root.append(top);
-      if((failed&&!report)||metric===0&&!usage){
+      if((failed&&!report)||metric===0&&(isWeekly?!weekly:!usage)){
         const retry=el('button','s-opt',tr('Loading failed · Retry','Lỗi tải · Thử lại'));
         retry.onclick=()=>history(true);root.append(retry);continue;
       }
       if(!report)continue;
       if(failed)root.append(el('small','',tr('Refresh failed · Last reading','Lỗi cập nhật · Lần đọc cuối')));
-      const count=span===1?12:span===168?28:24,step=span*3600/count;
+      const count=span===1?12:span===168?28:span===720?30:24,step=span*3600/count;
       const end=(Math.floor(stamp/300000)+1)*300,start=end-count*step;
+      const quotaPoints=isWeekly?(weekly?.points||[]):(usage||[]);
       const series=ORDER.filter(id=>provider==='all'||id===provider).map(id=>{
         const bins=Array(count).fill(null);
-        const points=metric===0?(usage||[]).filter(r=>r[0]===id).map(r=>[r[1],r[2]]):report.providers.find(p=>p.provider===id)?.series||[];
+        const points=metric===0?quotaPoints.filter(r=>r[0]===id).map(r=>[r[1],r[2]]):report.providers.find(p=>p.provider===id)?.series||[];
         for(const point of points){
           const n=Math.floor((point[0]-start)/step);
           if(n>=0&&n<count)bins[n]=metric?(bins[n]||0)+point[metric]:settings.usageDisplay==='used'?100-point[1]:point[1];
@@ -191,14 +228,24 @@ const Desktop = (()=>{
       const x=i=>8+(width-16)*i/(count-1);
       const label=el('div','chart-key');
       const cursor=svgEl('line',{y1:0,y2:160,stroke:'var(--secondary)','stroke-dasharray':'3 4','vector-effect':'non-scaling-stroke'});
-      const time=t=>localTime(t*1000,span===168);
+      const time=t=>localTime(t*1000,span>=168);
+      const inViewResets=isWeekly?(weekly?.resets||[]).filter(r=>(provider==='all'||r.provider===provider)&&ORDER.includes(r.provider)&&r.at>=start&&r.at<=end):[];
+      // Lưới dùng chung công thức trục đứng với dữ liệu nên vạch trùng giá trị ghi bên trái.
+      const y=v=>154-148*v/(max||1);
+      for(const n of [0,.25,.5,.75,1])svg.append(svgEl('line',{class:'grid-line',x1:0,x2:width,y1:y(max*n),y2:y(max*n),'vector-effect':'non-scaling-stroke'}));
+      for(const r of inViewResets){
+        const rx=x(Math.max(0,Math.min(count-1,Math.floor((r.at-start)/step))));
+        const attrs={x1:rx,x2:rx,y1:0,y2:160,class:r.early?'reset-mark early':'reset-mark',stroke:'var(--p-'+r.provider+')','stroke-width':1.5,'vector-effect':'non-scaling-stroke'};
+        if(!r.early)attrs['stroke-dasharray']='4 3';
+        svg.append(svgEl('line',attrs));
+      }
       for(const {id,bins} of series){
         let path='';
         bins.forEach((v,i)=>{
-          if(v==null&&metric===0)return;
-          const y=154-148*(v||0)/(max||1);
-          path+=(i===0||metric===0&&bins[i-1]==null?'M':'L')+x(i)+' '+y+' ';
-          if(v!=null)svg.append(svgEl('ellipse',{cx:x(i),cy:y,rx:3,ry:3,fill:'var(--p-'+id+')'}));
+          if(v==null)return;
+          const at=y(v);
+          path+=(i===0||bins[i-1]==null?'M':'L')+x(i)+' '+at+' ';
+          if(v!=null)svg.append(svgEl('ellipse',{cx:x(i),cy:at,rx:3,ry:3,fill:'var(--p-'+id+')'}));
         });
         svg.append(svgEl('path',{d:path,fill:'none',stroke:'var(--p-'+id+')','stroke-width':2,'vector-effect':'non-scaling-stroke'}));
       }
@@ -252,10 +299,35 @@ const Desktop = (()=>{
       const axis=el('div','spread mono-muted');
       axis.append(el('span','',time(start)),el('span','',tr('Peak in view ','Đỉnh trong khung ')+format(max)),el('span','',time(start+(count-1)*step)));
       const frame=el('div','plot-frame'),scale=el('div','scale');
-      for(const n of [max,max/2,0])scale.append(el('span','',format(n)));
+      for(const n of [max,max/2,0]){
+        const mark=el('span','',format(n));
+        mark.style.top=y(n)/1.6+'%';
+        scale.append(mark);
+      }
       frame.append(scale,svg,tip);
       dotObserver.observe(svg);
       root.append(frame,axis,label);
+      if(isWeekly){
+        const notes=el('div','weekly-notes');
+        const nowSec=Math.floor(Date.now()/1000);
+        for(const s of (weekly?.surplus||[]).filter(item=>(provider==='all'||item.provider===provider)&&ORDER.includes(item.provider))){
+          const pct=Math.round(s.excess);
+          const left=fmtSpan(Math.max(60,s.resetsAt-nowSec));
+          const text=settings.language==='vi'
+            ?`${SHORT_NAMES[s.provider]} · Dư ${pct}% · Cấp lại sau ${left}`
+            :`${SHORT_NAMES[s.provider]} · ${pct}% spare · Resets in ${left}`;
+          const row=el('div','weekly-row surplus',text);
+          row.prepend(el('i','dot '+s.provider));
+          notes.append(row);
+        }
+        for(const r of inViewResets.filter(item=>item.early).sort((a,b)=>b.at-a.at).slice(0,3)){
+          const text=SHORT_NAMES[r.provider]+' · '+tr('Early reset ','Cấp lại sớm ')+localTime(r.at*1000,true);
+          const row=el('div','weekly-row reset',text);
+          row.prepend(el('i','dot '+r.provider));
+          notes.append(row);
+        }
+        if(notes.childElementCount)root.append(notes);
+      }
       if(refocus)svg.focus({preventScroll:true});
       show(cursorAt==null?count-1:Math.max(0,Math.min(count-1,Math.floor((cursorAt-start)/step))));
     }
@@ -279,5 +351,5 @@ const Desktop = (()=>{
     }
     root.append(list);
   }
-  return {themeName:()=> (themes.find(([key])=>key===settings.theme)||themes[0])[1],init,theme,notice,swatches,timeline,history,analysis,plot};
+  return {themeName:()=> (themes.find(([key])=>key===settings.theme)||themes[0])[1],init,theme,notice,swatches,timeline,fmtSpan,history,analysis,plot};
 })();

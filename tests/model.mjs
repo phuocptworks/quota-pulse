@@ -243,8 +243,8 @@ const edges = {
     left: [{x1: 12, x2: 78, y1: 115, y2: 994}, {x: 87, y: 28, width: 1833, height: 1052}],
     right: [{x1: 1842, x2: 1908, y1: 115, y2: 994}, {x: 0, y: 28, width: 1833, height: 1052}],
 };
-for (const [edge, [bg, area]] of Object.entries(edges)) {
-    const vertical = edge === 'left' || edge === 'right';
+for (const edge of ['top', 'bottom']) {
+    const [bg, area] = edges[edge];
     for (const [x, y] of [[0, 0], [-1920, 186], [1920, -1080]]) {
         const monitor = {...screen, x, y};
         const box = {x1: x + bg.x1, x2: x + bg.x2, y1: y + bg.y1, y2: y + bg.y2};
@@ -252,29 +252,39 @@ for (const [edge, [bg, area]] of Object.entries(edges)) {
         for (const fixed of [true, false]) {
             const workArea = fixed ? {...area, x: x + area.x, y: y + area.y} : monitor;
             const layout = slotsForDock(monitor, box, {edge, workArea, panelBottom: y + 28});
-            assert.equal(layout.vertical, vertical);
             const {quota, aux} = splitPlacements(layout);
             const swapped = splitPlacements(layout, 'right');
             assert.deepEqual(swapped.quota, aux);
             assert.deepEqual(swapped.aux, quota);
             for (const panel of [quota, aux]) {
                 assert(panel.x >= x && panel.x + panel.width <= x + screen.width);
-                assert(panel.y >= y + 28 && panel.y + panel.height <= y + screen.height);
                 assert.equal(sideAtPoint(layout, panel.x + panel.width / 2, panel.y + panel.height / 2), panel.side);
-                if (vertical) {
-                    assert.equal(panel.x, box.x1);
-                    assert.equal(panel.width, 66);
-                } else {
-                    assert.equal(panel.y, box.y1);
-                    assert.equal(panel.height, 66);
-                }
+                assert.equal(panel.y, box.y1);
+                assert.equal(panel.height, 66);
             }
-            assert.equal(vertical ? box.y1 - quota.y - quota.height : box.x1 - quota.x - quota.width, 10);
-            assert.equal(vertical ? aux.y - box.y2 : aux.x - box.x2, 10);
-            const bar = collapsedPlacement(layout, 'left');
-            assert.equal(vertical ? bar.width : bar.height, 4);
+            assert.equal(box.x1 - quota.x - quota.width, 10);
+            assert.equal(aux.x - box.x2, 10);
+            assert.equal(collapsedPlacement(layout, 'left').height, 4);
             assert.equal(placementForSide(layout, 'right').side, 'right');
         }
+    }
+}
+// Dock trái/phải, dài hay ngắn, cố định hay tự ẩn: một thanh ở đáy, không chạm Dock.
+const {barPlacement, sideForm, sideProviders, quotaState, isRunning} = await import('../extension/model.mjs');
+for (const edge of ['left', 'right']) {
+    const [bg, area] = edges[edge];
+    for (const [x, y] of [[0, 0], [-1920, 186], [1920, -1080]]) for (const box0 of [bg, {...bg, y1: 28, y2: 1080}]) for (const fixed of [true, false]) {
+        const monitor = {...screen, x, y};
+        const box = {x1: x + box0.x1, x2: x + box0.x2, y1: y + box0.y1, y2: y + box0.y2};
+        const workArea = fixed ? {...area, x: x + area.x, y: y + area.y} : monitor;
+        const layout = slotsForDock(monitor, box, {edge, workArea});
+        for (const w of [120, 840, 5000]) {
+            const bar = barPlacement(layout, w);
+            assert(edge === 'left' ? bar.x >= box.x2 : bar.x + bar.width <= box.x1);
+            assert(bar.x >= x && bar.x + bar.width <= x + 1920 && bar.y + bar.height <= y + 1080 && bar.width <= 1072);
+        }
+        const strip = barPlacement(layout, 120, 4);
+        assert.equal(strip.y + 4, layout.y + layout.height);
     }
 }
 for (const [edge, [bg, area]] of Object.entries(edges)) {
@@ -288,7 +298,7 @@ for (const [edge, [bg, area]] of Object.entries(edges)) {
     assert(dockOnMonitor(full, screen, edge));
     const row = slotsForDock(screen, full, {edge, workArea});
     const {quota, aux} = splitPlacements(row);
-    assert(!row.vertical && quota.x + quota.width < aux.x);
+    assert(quota.x + quota.width < aux.x);
     for (const panel of [quota, aux]) {
         assert(panel.x >= area.x && panel.y >= area.y);
         assert(panel.x + panel.width <= area.x + area.width);
@@ -297,9 +307,6 @@ for (const [edge, [bg, area]] of Object.entries(edges)) {
 }
 const tinyTop = slotsForDock(screen, {...edges.top[0], y1: 28, y2: 60}, {edge: 'top', panelBottom: 28});
 assert.equal(tinyTop.y, 28);
-const tightLeft = slotsForDock(screen, edges.left[0], {edge: 'left', workArea: {...edges.left[1], x: 79}});
-assert.equal(tightLeft.y, 17);
-assert.equal(tightLeft.height, 56);
 assert.equal(selected.statusLabel, 'WORKING');
 console.log('Đạt kiểm tra bốn cạnh, màn hình lệch gốc, kéo đổi đầu, tự ẩn, thu gọn và Dock kéo dài');
 
@@ -321,6 +328,46 @@ for (const [x, y] of [[1920, 0], [-1920, 186], [0, -1080], [0, 0]]) {
 }
 console.log('Đạt kiểm tra bù phần Dock trên chồng thanh GNOME và tránh bù hai lần');
 
+// Dạng cho Dock trái/phải và khóa cài đặt mới.
+assert.equal(sideForm('bottom', {sideDock: 'top'}), '');
+assert.equal(sideForm(undefined, {}), '');
+for (const [saved, form] of [[undefined, 'top'], ['top', 'top'], ['dock', 'rings'], ['bottom', 'bottom']])
+    assert.equal(sideForm('left', normalizeSettings({sideDock: saved})), form);
+assert(!('sideDock' in normalizeSettings({})) && !('sideDock' in normalizeSettings({sideDock: 'x'})));
+assert.equal(normalizeSettings({sideDock: 'dock'}).sideDock, 'dock');
+const both = normalizeSettings({pinnedProviders: ['codex', 'claude']});
+assert.deepEqual(sideProviders('antigravity', 'antigravity', both), ['codex', 'claude']);
+assert.deepEqual(sideProviders(null, 'claude', {...both, unfocusMode: 'collapse'}), []);
+assert.deepEqual(sideProviders('claude', 'claude', {...both, unfocusMode: 'collapse'}), ['codex', 'claude']);
+assert.deepEqual(sideProviders('codex', 'codex', {...both, unfocusMode: 'last'}), ['codex']);
+
+const at = Date.parse('2026-12-27T00:00:00Z');
+const iso = h => new Date(at + h * 3600000).toISOString();
+const quota = (session, weekly, extra = {}) => ({quotaSampledAt: iso(0), windows: [
+    {id: 'weekly', percentRemaining: weekly, resetsAt: iso(30)}, {id: 'session', percentRemaining: session, resetsAt: iso(3)}], ...extra});
+const state = (p, alerts) => quotaState('codex', p, both, alerts, at);
+assert.equal(state(quota(98, 3)).tight.id, 'weekly');
+assert.equal(state(quota(98, 3)).tight.mark, '!');
+assert.equal(state(quota(40, 40)).tight.id, 'session');
+assert.equal(state(quota(24, 46)).tight.tone, '');
+const burn = {activity: {tempMetrics: {quotaTrends: {session: {depletesAt: (at + 3600000) / 1000}}}}};
+assert.equal(state(quota(24, 46, burn)).tight.tone, 'qw-pct-warn');
+assert.equal(state(quota(24, 46, burn), {forecast: false}).tight.tone, '');
+assert.equal(state(quota(24, 46, burn), {dock: false}).tight.tone, '');
+assert.equal(state(quota(24, 46, burn), {windows: ['codex/weekly']}).tight.tone, '');
+assert.equal(state(quota(3, 46, burn)).tight.tone, 'qw-pct-crit');
+assert.equal(state(quota(0, 46, burn)).tight.depletes, null);
+for (const bad of [undefined, null, {}, quota(50, 50, {stale: true}), quota(50, 50, {error: 'x'}),
+    quota(50, 50, {quotaSampledAt: iso(-1)}), quota(50, 50, {quotaSampledAt: iso(1)}), quota(NaN, 101)])
+    assert.equal(state(bad).tight, null);
+assert.equal(state({windows: [{id: 'session', percentRemaining: 5, resetsAt: iso(-1)}, {id: 'weekly', percentRemaining: 60}]}).tight.id, 'weekly');
+const {spokenQuota} = await import('../extension/model.mjs');
+assert.equal(spokenQuota(state(quota(98, 3)), true, both), 'Codex weekly 3% left, running');
+assert.equal(spokenQuota(state(quota(24, 46)), false, {...both, language: 'vi', usageDisplay: 'used'}), 'Codex phiên 5 giờ 76% đã dùng');
+assert.equal(spokenQuota(state({}), false, both), 'Codex no fresh data');
+assert(isRunning('codex', [{provider: 'codex', status: 'working'}]) && !isRunning('codex', null) && !isRunning('claude', [{provider: 'codex', status: 'working'}]));
+console.log('Đạt kiểm tra dạng cho Dock trái/phải, hạn mức còn ít nhất, dự báo và dữ liệu cũ');
+
 const {quotaTone} = await import('../extension/model.mjs');
 const quotaColor = (percentRemaining, opts = {}) => quotaTone('codex', {id:'session', percentRemaining}, opts);
 assert.equal(quotaColor(21), '');
@@ -341,8 +388,8 @@ assert.equal(qp.widgetMonitor('focus', 1, undefined, 3), 1);
 assert.equal(qp.widgetMonitor('3', 1, 0, 3), 2);
 assert.equal(qp.widgetMonitor('3', 1, 0, 2), 1);
 assert.equal(qp.widgetMonitor('primary', 1, 0, 3), 1);
-assert.deepEqual(qp.densityTiers('auto', 48), ['compact','minimal']);
-assert.deepEqual(qp.densityTiers('full', 48), ['full','compact','minimal']);
+assert.deepEqual(qp.densityTiers('auto', 48), ['compact-reset','compact','minimal']);
+assert.deepEqual(qp.densityTiers('full', 48), ['full','compact-reset','compact','minimal']);
 assert.deepEqual(qp.densityTiers('full', 40), ['minimal']);
 assert.deepEqual(qp.densityTiers('minimal', 76), ['minimal']);
 assert.equal(qp.fitMinimal({x: 0, width: 350, side: 'left'}, 120).x, 230);
@@ -406,3 +453,128 @@ console.log('Đạt kiểm tra dự báo, khuyến nghị, dữ liệu cũ và �
 
 assert.equal(resolveTempState({tempMetrics: {idleSeconds: 17 * 3600, coldRisk: true}}).warn, false);
 assert.equal(resolveTempState({tempMetrics: {idleSeconds: 17 * 3600, coldRisk: true}}).state, 'IDLE');
+
+assert.deepEqual(qp.densityTiers('compact', 76), ['compact-reset','compact','minimal']);
+assert.deepEqual(qp.densityTiers('auto', 52), ['full','compact-reset','compact','minimal']);
+for (const [remaining, left, used] of [[0,0,100],[0.3,1,99],[0.5,1,99],[50,50,50],
+    [99.5,99,1],[99.7,99,1],[100,100,0]]) {
+    for (const [usageDisplay, expected] of [['left',left],['used',used]]) {
+        assert.equal(qp.dockPercent(remaining, usageDisplay), expected);
+        for (const language of ['en','vi']) {
+            const settings = {usageDisplay,language};
+            assert.equal(qp.dockQuotaLabel(remaining,settings,true), expected+'%');
+            const word = usageDisplay === 'used' ? (language === 'vi' ? 'đã dùng' : 'used') : (language === 'vi' ? 'còn' : 'left');
+            assert.equal(qp.dockQuotaLabel(remaining,settings), expected+'% '+word);
+        }
+    }
+}
+// Dùng ngày địa phương để kiểm tra thứ không lệ thuộc múi giờ của máy test.
+const sunday = new Date(2026,11,27,8,1).getTime();
+const saturday = new Date(2026,11,26,8,1).getTime();
+for (const language of ['en','vi']) {
+    const config = {language,resetDisplay:'clock'};
+    const weekly = {id:'weekly',resetsAt:new Date(sunday).toISOString()};
+    assert.equal(qp.formatReset(weekly.resetsAt,'clock',saturday,'weekly',language), language === 'vi' ? 'CN 08:01' : 'Sun 08:01');
+    for (let day=1; day<=6; day++) {
+        const at = new Date(2026,11,27+day,8,1).toISOString();
+        assert.match(qp.formatReset(at,'clock',Date.parse(at)-86400000,'weekly',language), language === 'vi' ? new RegExp('^T'+(day+1)+' ') : /^(Mon|Tue|Wed|Thu|Fri|Sat) /);
+    }
+    assert.equal(qp.formatReset(weekly.resetsAt,'clock',saturday,'session',language), '08:01');
+    assert.equal(qp.formatReset(weekly.resetsAt,'clock',sunday-167*3600000,'weekly',language), language === 'vi' ? 'CN 08:01' : 'Sun 08:01');
+    assert.equal(qp.formatReset(weekly.resetsAt,'clock',sunday-167*3600000-1,'weekly',language), '27/12 08:01');
+    assert.equal(qp.formatReset(weekly.resetsAt,'clock',saturday), '08:01');
+    assert.equal(qp.dockCaption(weekly,'compact-reset',config,saturday), language === 'vi' ? 'WK CN 08:01' : 'WK Sun 08:01');
+    assert.equal(qp.dockCaption(weekly,'compact',config,saturday), 'WK');
+    assert.equal(qp.dockCaption(weekly,'full',config,saturday), language === 'vi' ? 'Tuần CN 08:01' : 'Week Sun 08:01');
+    for (const resetsAt of [null,'invalid',new Date(sunday).toISOString(),new Date(sunday-1).toISOString()]) {
+        for (const resetDisplay of ['countdown','clock']) {
+            assert.equal(qp.dockCaption({...weekly,resetsAt},'compact-reset',{...config,resetDisplay},sunday), 'WK');
+            assert.equal(qp.dockCaption({id:'session',resetsAt},'compact-reset',{...config,resetDisplay},sunday), '5H');
+        }
+    }
+    assert.equal(qp.dockCaption({id:'session',resetsAt:new Date(saturday+95*60000).toISOString()},'compact-reset',{language,resetDisplay:'countdown'},saturday), '5H 1h35m');
+    assert.equal(qp.dockCaption(weekly,'compact-reset',{language,resetDisplay:'countdown'},sunday-6*86400000-3*3600000), 'WK 6d3h');
+}
+const reversed = {windows:[{id:'weekly',percentRemaining:19},{id:'other',percentRemaining:40},
+    {id:'session',percentRemaining:28},{id:'session',percentRemaining:NaN},{id:'weekly',percentRemaining:101}]};
+assert.deepEqual(qp.dockWindows(reversed).map(w=>w.id), ['session','weekly']);
+assert.equal(reversed.windows[0].id, 'weekly');
+for (const provider of [null,{}, {...reversed,stale:true},{...reversed,error:'failed'}]) assert.deepEqual(qp.dockWindows(provider), []);
+assert.equal(qp.quotaLabel(0.3,{language:'en',usageDisplay:'left'}), '0.3% left');
+console.log('Đạt kiểm tra tier reset, làm tròn Dock, caption, thứ/ngày, reset quá hạn và thứ tự cửa sổ');
+
+// Geometry của vòng trong Dock: chỉ hộp icon/nút thật mới chiếm chỗ.
+const {dockRingGeometry} = qp;
+const rect = (y1, y2, x1 = 0, x2 = 64) => ({x1, x2, y1, y2});
+const ringInput = {background: rect(0, 800), items: [rect(12, 76), rect(84, 148)],
+    showApps: rect(724, 788), iconSize: 48, scaleFactor: 1, agentCount: 3, ringsShown: true};
+const geometry = patch => dockRingGeometry({...ringInput, ...patch});
+const bottomApps = geometry({});
+assert.equal(bottomApps.y + bottomApps.height, 712);
+assert.equal(bottomApps.ringSize, 48);
+assert.equal(bottomApps.showCodes, true);
+assert.equal(bottomApps.x, 8);
+// Show Apps ở trên, ẩn, hoặc ngay sau icon cuối trong vùng cuộn.
+assert.equal(geometry({items: [rect(84, 148), rect(156, 220)], showApps: rect(12, 76)}).y
+    + bottomApps.height, 788);
+assert.equal(geometry({showApps: null}).y + bottomApps.height, 788);
+assert.equal(geometry({showApps: rect(156, 220)}).y + bottomApps.height, 788);
+// Icon căn giữa: lấy khoảng lớn nhất, bằng nhau thì chọn khoảng dưới.
+assert.equal(geometry({items: [rect(350, 450)], showApps: null}).y + bottomApps.height, 788);
+const above = geometry({items: [rect(540, 700)], showApps: rect(712, 788)});
+assert.equal(above.y + above.height, 528);
+assert.equal(geometry({items: [], showApps: null}).y + bottomApps.height, 788);
+assert.equal(geometry({items: []}).y + bottomApps.height, 712);
+assert.equal(geometry({background: rect(0, 220), items: [rect(12, 76), rect(84, 148)],
+    showApps: rect(156, 208)}), null, 'Dock thu ngắn không chứa nổi ba agent');
+// Khoảng chồng nhau, icon cuộn một phần/ngoài nền và sai thứ tự không tạo khe giả.
+assert.equal(geometry({items: [rect(200, 800), rect(-100, 200)], showApps: null}), null);
+assert.deepEqual(geometry({items: [rect(84, 148), rect(-40, 76), rect(900, 960)]}), bottomApps);
+assert.equal(geometry({items: [rect(0, 800, 100, 164)], showApps: null}).y + bottomApps.height, 788);
+// Icon nhỏ vẫn có vòng 36 px, icon lớn chặn ở 48 px; không được ép nền Dock rộng ra.
+for (const [iconSize, expected] of [[24, 36], [32, 36], [48, 48], [64, 48]]) {
+    for (const agentCount of [1, 2, 3]) {
+        const g = geometry({iconSize, agentCount});
+        assert.equal(g.ringSize, expected);
+        assert.equal(g.height, agentCount * (expected + 14) + (agentCount - 1) * 8);
+        assert(g.y >= 148 + 12 && g.y + g.height <= 724 - 12);
+        assert(g.x >= 0 && g.x + g.width <= 64);
+    }
+}
+assert.equal(geometry({background: rect(0, 800, 0, 40)}).ringSize, 40);
+assert.equal(geometry({background: rect(0, 800, 0, 35)}), null);
+// Thứ tự giảm: bỏ code, giữ cỡ icon, co tới 36, cuối cùng về thanh trên.
+for (const agentCount of [1, 2, 3]) {
+    const height = size => agentCount * size + (agentCount - 1) * 8 + 24;
+    const small = (h, ringsShown = true) => geometry({background: rect(0, h), items: [], showApps: null,
+        agentCount, ringsShown});
+    assert.equal(small(height(62)).showCodes, true);
+    assert.equal(small(height(62) - 1).showCodes, false);
+    assert.equal(small(height(48)).ringSize, 48);
+    assert.equal(small(height(44)).ringSize, 44);
+    assert.equal(small(height(36)).ringSize, 36);
+    assert.equal(small(height(36) - 1), null);
+    // Đã ở trong Dock thì dùng sát ngưỡng; từ thanh trên cần dư 24 px.
+    assert.equal(small(height(36) + 23, false), null);
+    assert.equal(small(height(36) + 24, false).ringSize, 36);
+    assert.equal(small(height(36) + 24, true).ringSize >= 36, true);
+}
+const twice = b => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v * 2]));
+const doubled = geometry({background: twice(ringInput.background), items: ringInput.items.map(twice),
+    showApps: twice(ringInput.showApps), scaleFactor: 2});
+for (const key of ['x', 'y', 'width', 'height', 'ringSize', 'codeHeight', 'spacing'])
+    assert.equal(doubled[key], bottomApps[key] * 2);
+assert.equal(doubled.showCodes, true);
+const hidpiSmall = (height, ringsShown) => geometry({background: rect(0, height, 0, 128), items: [],
+    showApps: null, scaleFactor: 2, ringsShown});
+assert.equal(hidpiSmall(296, true).ringSize, 72);
+assert.equal(hidpiSmall(295, true), null);
+assert.equal(hidpiSmall(343, false), null);
+assert.equal(hidpiSmall(344, false).ringSize, 72);
+for (const patch of [{background: null}, {background: rect(0, 0)}, {items: [null]}, {showApps: {}},
+    {iconSize: NaN}, {scaleFactor: 0}, {agentCount: 0}, {agentCount: 1.5}]) assert.equal(geometry(patch), null);
+for (const sideDock of [undefined, 'top', 'bottom', 'dock']) {
+    for (const edge of ['top', 'bottom']) assert.equal(sideForm(edge, {sideDock}), '');
+    assert.equal(sideForm('right', {sideDock}), sideDock === 'dock' ? 'rings' : sideDock === 'bottom' ? 'bottom' : 'top');
+}
+console.log('Đạt geometry vòng trong Dock: Show Apps, căn giữa/cuộn, Dock ngắn, cỡ icon, 1–3 agent, HiDPI và hysteresis');

@@ -64,7 +64,7 @@ async fn window_layout(
     let Some(m) = display else { return };
     let size = m.size().to_logical::<u32>(m.scale_factor());
     // Chuyển kích thước cũ sang đúng chế độ và khóa riêng chiều ngang.
-    let width = if width >= 850 && size.width >= 854 { 854 } else { 490 };
+    let width = if width >= 850 && size.width >= 854 { 854 } else { 560 };
     let fixed = Some(LogicalUnit(width).into());
     let _ = window.set_size_constraints(WindowSizeConstraints {
         min_width: fixed,
@@ -96,8 +96,19 @@ async fn geometry(window: tauri::WebviewWindow) -> Option<(i32, i32, bool)> {
 }
 #[cfg(feature = "desktop")]
 #[tauri::command]
-fn quota_history() -> Result<Vec<(String, i64, f64)>, String> {
-    quota_pulse::history::series().map_err(|_| "Không đọc được lịch sử".to_string())
+async fn quota_history() -> Result<Vec<(String, i64, f64)>, String> {
+    tauri::async_runtime::spawn_blocking(quota_pulse::history::series)
+        .await
+        .map_err(|_| "Không đọc được lịch sử".to_string())?
+        .map_err(|_| "Không đọc được lịch sử".to_string())
+}
+#[cfg(feature = "desktop")]
+#[tauri::command]
+async fn weekly_history() -> Result<quota_pulse::weekly::WeeklyHistory, String> {
+    tauri::async_runtime::spawn_blocking(quota_pulse::weekly::series)
+        .await
+        .map_err(|_| "Không đọc được lịch sử tuần".to_string())?
+        .map_err(|_| "Không đọc được lịch sử tuần".to_string())
 }
 #[cfg(feature = "desktop")]
 #[tauri::command]
@@ -122,8 +133,7 @@ async fn setup_dock(action: String) -> &'static str {
 }
 
 #[cfg(feature = "desktop")]
-#[tauri::command]
-fn get_settings() -> quota_pulse::AppSettings {
+fn load_settings() -> quota_pulse::AppSettings {
     let mut s = quota_pulse::read_settings();
     if let Ok(out) = std::process::Command::new("systemctl")
         .args(["--user", "is-enabled", "quota-pulse.service"])
@@ -135,26 +145,80 @@ fn get_settings() -> quota_pulse::AppSettings {
 }
 #[cfg(feature = "desktop")]
 #[tauri::command]
-fn save_settings(
+async fn get_settings() -> quota_pulse::AppSettings {
+    tauri::async_runtime::spawn_blocking(load_settings)
+        .await
+        .unwrap_or_else(|_| quota_pulse::read_settings())
+}
+#[cfg(feature = "desktop")]
+#[tauri::command]
+async fn save_settings(
     mut settings: quota_pulse::AppSettings,
 ) -> Result<quota_pulse::AppSettings, String> {
-    let previous = get_settings();
-    settings.show_dock_widget = previous.show_dock_widget;
-    let saved =
-        quota_pulse::write_settings(&settings).map_err(|_| "Không lưu được cài đặt".to_owned())?;
-    if previous.launch_at_login == saved.launch_at_login {
-        return Ok(saved);
-    }
-    let action = if saved.launch_at_login {
-        "enable"
-    } else {
-        "disable"
-    };
-    let _ = std::process::Command::new("systemctl")
-        .args(["--user", action, "quota-pulse.service"])
-        .status();
-    Ok(saved)
+    tauri::async_runtime::spawn_blocking(move || {
+        let previous = load_settings();
+        settings.show_dock_widget = previous.show_dock_widget;
+        let saved = quota_pulse::write_settings(&settings)
+            .map_err(|_| "Không lưu được cài đặt".to_owned())?;
+        if previous.launch_at_login == saved.launch_at_login {
+            return Ok(saved);
+        }
+        let action = if saved.launch_at_login {
+            "enable"
+        } else {
+            "disable"
+        };
+        let _ = std::process::Command::new("systemctl")
+            .args(["--user", action, "quota-pulse.service"])
+            .status();
+        Ok(saved)
+    })
+    .await
+    .map_err(|_| "Không lưu được cài đặt".to_owned())?
 }
+#[cfg(feature = "desktop")]
+#[tauri::command]
+async fn priority_status() -> Option<quota_pulse::priority::State> {
+    tauri::async_runtime::spawn_blocking(quota_pulse::priority::state)
+        .await
+        .ok()
+        .flatten()
+}
+
+#[cfg(feature = "desktop")]
+#[tauri::command]
+async fn last_call() -> Vec<quota_pulse::weekly::OpenedWindow> {
+    tauri::async_runtime::spawn_blocking(|| {
+        if quota_pulse::priority::status() != Some(true) {
+            return vec![];
+        }
+        quota_pulse::read_snapshot().map_or_else(Vec::new, |saved| {
+            quota_pulse::weekly::opened_windows(&saved, chrono::Utc::now().timestamp())
+        })
+    })
+    .await
+    .unwrap_or_default()
+}
+
+#[cfg(feature = "desktop")]
+#[tauri::command]
+async fn set_priority(
+    enabled: bool,
+    agents: Option<Vec<String>>,
+) -> Result<Vec<quota_pulse::hooks::Failure>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let agents: Vec<_> = agents
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|id| quota_pulse::hooks::Agent::parse(id))
+            .collect();
+        quota_pulse::priority::set(enabled, &agents)
+    })
+        .await
+        .map_err(|_| "Không đổi được công tắc ưu tiên".to_string())?
+        .map_err(|_| "Không đổi được công tắc ưu tiên".to_string())
+}
+
 #[cfg(feature = "desktop")]
 #[tauri::command]
 fn focused_provider() -> Option<String> {
@@ -189,8 +253,13 @@ async fn handoff_draft(id: String, reveal: Option<bool>) -> Option<quota_pulse::
 }
 #[cfg(feature = "desktop")]
 #[tauri::command]
-fn save_brief(body: String, reveal: Option<bool>) -> Option<String> {
-    quota_pulse::brief::save_visible(&body, reveal.unwrap_or(false))
+async fn save_brief(body: String, reveal: Option<bool>) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        quota_pulse::brief::save_visible(&body, reveal.unwrap_or(false))
+    })
+    .await
+    .ok()
+    .flatten()
 }
 #[cfg(feature = "desktop")]
 #[tauri::command]
@@ -289,18 +358,24 @@ fn popup_listener(
 
 #[cfg(feature = "desktop")]
 #[tauri::command]
-fn alert_preferences() -> Result<alerts::Preferences, &'static str> {
-    alerts::Preferences::read()
+async fn alert_preferences() -> Result<alerts::Preferences, &'static str> {
+    tauri::async_runtime::spawn_blocking(alerts::Preferences::read)
+        .await
+        .map_err(|_| "busy")?
 }
 #[cfg(feature = "desktop")]
 #[tauri::command]
-fn save_alerts(prefs: alerts::Preferences) -> Result<(), &'static str> {
-    prefs.save()
+async fn save_alerts(prefs: alerts::Preferences) -> Result<(), &'static str> {
+    tauri::async_runtime::spawn_blocking(move || prefs.save())
+        .await
+        .map_err(|_| "busy")?
 }
 #[cfg(feature = "desktop")]
 #[tauri::command]
-fn alert_history() -> Result<Vec<alerts::Entry>, &'static str> {
-    alerts::history()
+async fn alert_history() -> Result<Vec<alerts::Entry>, &'static str> {
+    tauri::async_runtime::spawn_blocking(alerts::history)
+        .await
+        .map_err(|_| "busy")?
 }
 #[cfg(feature = "desktop")]
 #[tauri::command]
@@ -388,6 +463,11 @@ fn initial_action() -> Option<String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Hook của agent chạy trước mọi mã giao diện.
+    if args.first().is_some_and(|arg| arg == "--hook") {
+        quota_pulse::agent_hook::run(&args[1..]);
+        return;
+    }
     if args.first().is_some_and(|arg| arg == "--mcp") {
         if mcp::run().is_err() {
             std::process::exit(1);
@@ -508,9 +588,13 @@ fn main() {
             window_layout,
             geometry,
             quota_history,
+            weekly_history,
             initial_action,
             get_settings,
             save_settings,
+            priority_status,
+            last_call,
+            set_priority,
             alert_preferences,
             save_alerts,
             alert_history,

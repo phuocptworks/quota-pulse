@@ -58,6 +58,8 @@
 .quota-pulse-dock-dragging {
     border-color: #ffb374;
 }
+.qw-theme-blue.quota-pulse-dock-dragging { border-color: #65caff; }
+.qw-theme-paper.quota-pulse-dock-dragging { border-color: #944000; }
 
 .qw-unit {
     spacing: 8px;
@@ -101,13 +103,11 @@
     text-align: right;
 }
 
-.qw-pct-warn {
-    color: #ffb374;
-}
-
-.qw-pct-crit {
-    color: #ef4444;
-}
+/* Trạng thái và nhận diện agent dùng chung giá trị với ui/desktop.css, giống nhau ở mọi bộ màu. */
+.qw-pct-warn { color: #ffce66; }
+.qw-pct-crit { color: #ff8888; }
+.qw-theme-paper .qw-pct-warn { color: #756300; }
+.qw-theme-paper .qw-pct-crit { color: #b42036; }
 
 .qw-sep {
     width: 1px;
@@ -141,13 +141,19 @@
     background-color: rgba(9, 9, 11, 0.05);
 }
 
-.qw-p-codex { color: #10a37f; }
-.qw-p-claude { color: #de7356; }
-.qw-p-antigravity { color: #4285f4; }
+.qw-p-codex { color: #a78bfa; }
+.qw-p-claude { color: #3fb3ab; }
+.qw-p-antigravity { color: #f4a6e0; }
+.qw-theme-paper .qw-p-codex { color: #6a1fb0; }
+.qw-theme-paper .qw-p-claude { color: #0a5560; }
+.qw-theme-paper .qw-p-antigravity { color: #9a3f86; }
 
-.qw-st-working { border-color: #38bdf8; }
-.qw-st-cold_risk { border-color: #ffb374; }
-.qw-st-completed { border-color: #22c55e; }
+.qw-st-working { border-color: #78dba3; }
+.qw-st-cold_risk { border-color: #ffce66; }
+.qw-st-completed { border-color: #8c8c96; }
+.qw-theme-paper .qw-st-working { border-color: #14683c; }
+.qw-theme-paper .qw-st-cold_risk { border-color: #756300; }
+.qw-theme-paper .qw-st-completed { border-color: #71717a; }
 
 .qw-act-lines {
     spacing: 2px;
@@ -162,41 +168,16 @@
     font-size: 10px;
 }
 
-.qw-live-text {
-    color: #38bdf8;
-}
-
-.qw-warn-text {
-    color: #ffb374;
-}
-
-.qw-hot-text { color: #55dfa7; }
-.qw-warm-text { color: #f7cd78; }
-.qw-theme-paper .qw-hot-text { color: #076543; }
-.qw-theme-paper .qw-warm-text { color: #845308; }
-.qw-theme-paper .qw-live-text { color: #03617d; }
-.qw-theme-paper .qw-warn-text { color: #ab420c; }
+.qw-live-text, .qw-hot-text { color: #78dba3; }
+.qw-warn-text { color: #ffce66; }
+.qw-theme-paper .qw-live-text, .qw-theme-paper .qw-hot-text { color: #14683c; }
+.qw-theme-paper .qw-warn-text { color: #756300; }
 
 .quota-pulse-collapsed {
     padding: 0;
     border: 0;
     border-radius: 2px;
     background-color: #71717a;
-}
-
-.quota-pulse-dock-widget.qw-vertical {
-    padding: 3px 2px;
-    spacing: 0;
-}
-
-.qw-stack {
-    spacing: 1px;
-}
-
-.qw-stack-line {
-    text-align: center;
-    font-size: 10px;
-    font-weight: bold;
 }
 
 .qw-preview {
@@ -234,20 +215,45 @@
 .qw-quick { padding: 6px; border-radius: 14px; font-size: 13px; }
 .qw-quick .popup-menu-item { padding: 7px 14px; color: inherit; }
 .qw-quick .popup-menu-item:focus, .qw-quick .popup-menu-item:hover { background-color: rgba(127,127,127,0.19); }
-.qw-quick-stack { width: 320px; spacing: 5px; }
-.qw-quick-name { padding-top: 6px; font-weight: bold; }
-.qw-quick-title { font-weight: bold; color: #ffb374; }
+.qw-quick-stack { width: 340px; spacing: 5px; }
+.qw-quick-name { padding-top: 6px; spacing: 7px; font-weight: bold; }
+.qw-quick-title, .qw-quick-value { font-weight: bold; }
+.qw-quick-swatch { font-size: 11px; }
+.qw-quick-live { font-size: 12px; font-weight: normal; }
 .qw-quick-row { spacing: 8px; }
-.qw-quick-period { width: 46px; }
-.qw-quick-bar { width: 136px; height: 6px; border-radius: 3px; background-color: rgba(144,144,144,0.32); }
-.qw-quick-fill { height: 6px; border-radius: 3px; background-color: #ffb374; }
-.qw-theme-warm .qw-quick-fill { background-color: #ffae76; }
-.qw-theme-blue .qw-quick-fill { background-color: #65caff; }
-.qw-theme-blue .qw-quick-title { color: #65caff; }
-.qw-theme-paper .qw-quick-fill { background-color: #944000; }
-.qw-theme-paper .qw-quick-title { color: #944000; }
+.qw-quick-period { width: 38px; }
+.qw-quick-value { width: 104px; text-align: right; }
+.qw-quick-reset { width: 74px; text-align: right; }
+.qw-quick-session { padding-top: 6px; font-weight: bold; }
 
-.qw-quick .qw-quick-fill.warn { background-color: #ffc057; }
-.qw-quick .qw-quick-fill.crit { background-color: #ff7979; }
-.qw-theme-paper .qw-quick-fill.warn { background-color: #986000; }
-.qw-theme-paper .qw-quick-fill.crit { background-color: #b62532; }
+/* Số quota trên thanh GNOME. Nền và viền là của thanh, không phải của bộ màu. */
+.qw-panel, .qw-panel.qw-theme-paper { background-color: transparent; border: 0; color: inherit; spacing: 10px; }
+.qw-panel-item { spacing: 5px; }
+.qw-panel-ring { width: 16px; height: 16px; }
+.qw-panel .qw-muted { color: inherit; }
+.qw-panel-live { font-size: 8px; }
+.qw-panel .qw-live-text { color: #78dba3; }
+.qw-panel.qw-theme-paper .qw-live-text { color: #14683c; }
+
+/* Một thanh gộp ở đáy khi Dock ở cạnh trái hoặc phải. */
+.quota-pulse-dock-widget.qw-bar { border-radius: 14px; padding: 4px 16px; spacing: 14px; font-family: "Ubuntu", "Cantarell", sans-serif; }
+.qw-bar-ring { width: 40px; height: 40px; }
+.qw-bar-value { font-size: 13px; font-weight: bold; }
+.qw-bar-name { font-size: 13px; font-weight: bold; }
+.qw-bar-detail { font-size: 11.5px; }
+.qw-bar-activity { max-width: 260px; }
+
+/* Lớp phủ trong dash không thêm nền, viền hay kích thước ưa thích cho Dock. */
+.qw-rings, .qw-rings:hover, .qw-rings:focus {
+    background-color: transparent;
+    border: 0;
+    font-family: "Ubuntu", "Cantarell", sans-serif;
+}
+.qw-ring-button { padding: 0; border: 0; border-radius: 6px; color: inherit; }
+.qw-ring-button:hover { background-color: rgba(127, 127, 127, 0.18); }
+.qw-ring-button:focus { background-color: rgba(127, 127, 127, 0.3); box-shadow: inset 0 0 0 2px #a1a1aa; }
+.qw-ring-value { font-size: 11px; font-weight: bold; }
+.qw-ring-code { font-size: 9px; font-weight: bold; text-align: center; }
+.qw-ring-status { font-size: 9px; font-weight: bold; }
+.qw-ring-live { font-size: 8px; }
+.qw-ring-week { font-size: 8px; font-weight: bold; }

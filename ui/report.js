@@ -126,6 +126,7 @@
     output.replaceChildren();
     r.providers.sort((a,b)=>ORDER.indexOf(a.provider)-ORDER.indexOf(b.provider));
 
+    const hasData = r.providers.some(p => p.tokens != null);
     let totalTok = 0;
     let totalCache = 0;
     let totalEvents = 0;
@@ -138,7 +139,7 @@
     const kpi = document.createElement('div');
     kpi.className = 'kpi-grid';
     const cacheRate = totalTok > 0 ? `${Math.round((totalCache / totalTok) * 1000) / 10}%` : '—';
-    for (const [k, v] of [[tr('repKpiTokens'), fmtCompact(totalTok)], [tr('repKpiCache'), cacheRate], [tr('repKpiEvents'), String(totalEvents)]]) {
+    for (const [k, v] of [[tr('repKpiTokens'), hasData ? fmtCompact(totalTok) : '—'], [tr('repKpiCache'), cacheRate], [tr('repKpiEvents'), hasData ? String(totalEvents) : '—']]) {
       const cell = document.createElement('div');
       cell.className = 'kpi-cell';
       cell.innerHTML = `<div class="r-k">${k}</div><div class="kpi-num">${v}</div>`;
@@ -158,7 +159,7 @@
         provLabel,
         p.tokens ? fmtCompact(p.tokens.total) : '—',
         p.tokens ? fmtCompact(p.tokens.cacheRead) : '—',
-        String(events),
+        p.tokens ? String(events) : '—',
       ]) {
         const td = document.createElement('td');
         td.textContent = val;

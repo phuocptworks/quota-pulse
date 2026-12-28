@@ -216,7 +216,17 @@ fn update(path: &Path, s: &mut Indexed, p: &str) -> Result<(), ()> {
     }
     s.inode = m.ino();
     if p == "antigravity" {
-        s.session = path.parent().ok_or(())?.display().to_string();
+        let dir = path.parent().ok_or(())?;
+        let session = if dir.ends_with(".system_generated/logs") {
+            dir.ancestors().nth(2).ok_or(())?
+        } else {
+            dir
+        };
+        s.session = session
+            .file_name()
+            .ok_or(())?
+            .to_string_lossy()
+            .into_owned();
     }
     s.modified = modified;
     if m.len() == s.offset {
@@ -292,7 +302,7 @@ pub fn aggregate(args: &[String], chart: bool) -> Result<String, String> {
     let mut codex = root("CODEX_HOME", ".codex");
     let mut claude = root("CLAUDE_CONFIG_DIR", ".claude").join("projects");
     let mut cache = root("XDG_CACHE_HOME", ".cache").join("quota-pulse/reports-v1.json");
-    let mut anti = crate::home().join(".gemini/antigravity/brain");
+    let mut anti = None;
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--help" {
@@ -311,7 +321,7 @@ pub fn aggregate(args: &[String], chart: bool) -> Result<String, String> {
             "--offset" => offset = v.parse().map_err(|_| "Múi giờ không hợp lệ")?,
             "--codex-root" => codex = PathBuf::from(v),
             "--claude-root" => claude = PathBuf::from(v),
-            "--anti-root" => anti = PathBuf::from(v),
+            "--anti-root" => anti = Some(PathBuf::from(v)),
             "--cache" => cache = PathBuf::from(v),
             _ => return Err("Tùy chọn báo cáo không được hỗ trợ".into()),
         }
@@ -326,19 +336,27 @@ pub fn aggregate(args: &[String], chart: bool) -> Result<String, String> {
         .ok()
         .and_then(|f| serde_json::from_reader(f).ok())
         .unwrap_or_default();
-    if index.version != 4 {
+    if index.version != 5 {
         index = Index::default();
-        index.version = 4;
+        index.version = 5;
     }
     let mut files = BTreeMap::new();
     let mut errors = 0u64;
     let mut source_files = HashMap::<&str, u64>::new();
+    let roots = anti.map(|dir| vec![dir]).unwrap_or_else(|| {
+        let home = crate::home();
+        let mut roots = crate::activity::antigravity_roots(&home);
+        roots.push(home.join(".gemini/antigravity-cli/brain"));
+        roots
+    });
     for (p, dir) in [
         ("codex", codex.join("sessions")),
         ("codex", codex.join("archived_sessions")),
         ("claude", claude),
-        ("antigravity", anti),
-    ] {
+    ]
+    .into_iter()
+    .chain(roots.into_iter().map(|dir| ("antigravity", dir)))
+    {
         if !dir.exists() {
             continue;
         }
@@ -359,9 +377,6 @@ pub fn aggregate(args: &[String], chart: bool) -> Result<String, String> {
             *source_files.entry(p).or_default() += 1;
             let key = format!("{}:{}", p, e.path().display());
             let mut state = index.files.remove(&key).unwrap_or_default();
-            if p == "antigravity" {
-                state.session = e.path().parent().unwrap().display().to_string();
-            }
             if update(e.path(), &mut state, p).is_err() {
                 errors += 1;
                 state = Indexed::default();

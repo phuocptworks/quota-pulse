@@ -11,6 +11,7 @@ const FILES: &[(&str, &[u8])] = &[
     ),
     ("extension.js", include_bytes!("../extension/extension.js")),
     ("model.mjs", include_bytes!("../extension/model.mjs")),
+    ("draw.mjs", include_bytes!("../extension/draw.mjs")),
     ("quick.mjs", include_bytes!("../extension/quick.mjs")),
     (
         "stylesheet.css",
@@ -145,6 +146,19 @@ mod tests {
         assert_eq!(on_disk(&target), "incomplete");
         assert!(install(base.path()).is_err());
         assert_eq!(fs::read_link(target).unwrap(), Path::new("absent"));
+    }
+
+    // Module mới mà quên thêm vào FILES thì extension cài từ app không tải được.
+    #[test]
+    fn installer_carries_every_extension_file() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("extension");
+        for entry in fs::read_dir(dir).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            assert!(
+                name == "README.md" || FILES.iter().any(|(file, _)| *file == name),
+                "{name}"
+            );
+        }
     }
 
     #[test]

@@ -7,7 +7,7 @@ const path = require('node:path');
 (async () => {
   const browser = await chromium.launch({channel:'msedge',headless:true});
   try {
-    for (const language of ['vi','en']) for (const width of [490,854]) {
+    for (const language of ['vi','en']) for (const width of [560,854]) {
       const page = await browser.newPage({viewport:{width,height:820}});
       page.setDefaultTimeout(4000);
       const errors = [];
@@ -15,6 +15,7 @@ const path = require('node:path');
       await page.addInitScript(language => {
         window.requests = [];
         window.__TAURI__ = {core:{invoke:async (name,args) => {
+          if (name === 'last_call') return [];
           if (name === 'get_settings') return {language};
           if (name === 'quota_history') return [];
           if (name === 'geometry') return [0,0,false];

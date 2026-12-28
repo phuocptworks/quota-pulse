@@ -21,6 +21,9 @@ fn report_totals_dedup_and_missing() {
         root.display().to_string(),
         "--claude-root".into(),
         root.join("claude").display().to_string(),
+        // Thiếu dòng này thì test đọc log Antigravity thật trên máy.
+        "--anti-root".into(),
+        root.join("anti").display().to_string(),
         "--cache".into(),
         root.join("cache/index.json").display().to_string(),
     ];

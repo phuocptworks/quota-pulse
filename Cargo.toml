@@ -1,6 +1,6 @@
 [package]
 name = "quota-pulse"
-version = "0.1.6"
+version = "0.1.7-rc.10"
 edition = "2021"
 license = "MIT"
 build = "build.rs"
@@ -12,7 +12,7 @@ desktop = ["dep:tauri","dep:gio"]
 [dependencies]
 gio = { version = "0.18", optional = true }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 chrono = { version = "0.4", features = ["serde"] }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
 tauri = { version = "~2.11.5", optional = true, features = ["tray-icon"] }
