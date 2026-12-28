@@ -28,22 +28,20 @@ Quota Pulse nằm cạnh Ubuntu Dock, theo dõi **Codex**, **Claude** và **Anti
 
 ## Cài đặt trên Ubuntu 24.04 amd64 (GNOME 46)
 
-> Nhánh `main` và hướng dẫn này mô tả bản **0.1.7**, hiện còn là bản thử. Gói phát hành mới nhất là **0.1.6**, nên một số tính năng và ảnh ở đây mới hơn gói tải bên dưới. Xem [thay đổi trong 0.1.7](docs/releases/v0.1.7.md).
+[Quota Pulse 0.1.7](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.7) có Tổng quan mới, ba bố cục cho Dock ở cạnh trái hoặc phải, lịch sử quota tuần, lịch yên lặng theo từng ngày và hook tùy chọn báo cho agent biết AI nào còn dư quota.
 
-[Quota Pulse 0.1.6](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.6) cô lập lượt đọc quota Antigravity khỏi cấu hình MCP và plugin của bạn, thêm phụ thuộc `bubblewrap`, phục hồi nhanh hơn sau mất Internet và xử lý rõ hơn HTTP 429 cùng yêu cầu xác minh tài khoản.
-
-Tải [quota-pulse_0.1.6_amd64.deb](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.6/quota-pulse_0.1.6_amd64.deb) và [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.6/SHA256SUMS.txt) vào cùng một thư mục trống. Mở Terminal tại đó và chọn hướng dẫn phù hợp bên dưới. Nếu kiểm tra SHA256 thất bại, lệnh sẽ dừng trước khi cài. Hãy tải lại cả hai tệp rồi thử lại.
+Tải [quota-pulse_0.1.7_amd64.deb](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.7/quota-pulse_0.1.7_amd64.deb) và [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.7/SHA256SUMS.txt) vào cùng một thư mục trống. Mở Terminal tại đó và chọn hướng dẫn phù hợp bên dưới. Nếu kiểm tra SHA256 thất bại, lệnh sẽ dừng trước khi cài. Hãy tải lại cả hai tệp rồi thử lại.
 
 ### Nâng cấp từ bất kỳ phiên bản cũ nào hoặc cài lần đầu
 
 1. Kiểm tra gói, cài đặt rồi xem loại phiên GNOME.
 
    ```bash
-   sha256sum -c SHA256SUMS.txt && sudo apt install ./quota-pulse_0.1.6_amd64.deb
+   sha256sum -c SHA256SUMS.txt && sudo apt install ./quota-pulse_0.1.7_amd64.deb
    echo "$XDG_SESSION_TYPE"
    ```
 
-2. Gói `.deb` đã có sẵn tiện ích GNOME của Quota Pulse. Để GNOME nạp tiện ích, làm theo hướng dẫn cho loại phiên của bạn. Khi nâng cấp từ 0.1.5, bạn có thể bỏ qua việc nạp lại GNOME Shell.
+2. Gói `.deb` đã có sẵn tiện ích GNOME của Quota Pulse. Để GNOME nạp tiện ích, làm theo hướng dẫn cho loại phiên của bạn. Khi nâng cấp từ bất kỳ bản cũ nào, hãy nạp lại một lần vì 0.1.7 có widget mới.
    - **`wayland`** — Lưu công việc, đăng xuất rồi đăng nhập lại khi thuận tiện. Trong lúc chờ, bạn vẫn dùng được cửa sổ Quota Pulse.
    - **`x11`** — Nhấn `Alt+F2`, gõ `r` rồi nhấn `Enter`.
 
@@ -54,7 +52,7 @@ Tải [quota-pulse_0.1.6_amd64.deb](https://github.com/phuocptworks/quota-pulse/
 
 ### Nâng cấp từ 0.1.0 đến 0.1.3
 
-- **Đã cài bằng gói `.deb`** — Làm theo bước 1 và 2 trong mục [Cài đặt trên Ubuntu 24.04 amd64 (GNOME 46)](#cài-đặt-trên-ubuntu-2404-amd64-gnome-46). Thiết lập cá nhân được giữ nguyên. Chỉ cần nạp lại GNOME Shell khi cài lần đầu hoặc nâng cấp từ 0.1.4 trở xuống; nâng cấp từ 0.1.5 có thể bỏ qua.
+- **Đã cài bằng gói `.deb`** — Làm theo bước 1 và 2 trong mục [Cài đặt trên Ubuntu 24.04 amd64 (GNOME 46)](#cài-đặt-trên-ubuntu-2404-amd64-gnome-46). Thiết lập cá nhân được giữ nguyên. Nạp lại GNOME Shell một lần sau khi cài.
 - **Đã tự build bản 0.1.0 vào `~/.local/`** — Gỡ bản cài thủ công trước để tránh xung đột với các tệp của gói `.deb` trong `/usr/`.
 
   ```bash
@@ -79,7 +77,7 @@ systemctl --user is-active quota-pulse.service
 
 Khi hoạt động bình thường, extension có trạng thái `ACTIVE` và dịch vụ trả về `active`.
 
-Nếu popup bị đơ, chọn **Restart Quota Pulse** trong menu khay. Xem thêm [packaging/README.md](packaging/README.md) và [ghi chú phát hành 0.1.6](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.6). Dịch vụ nền (`quota-pulse.service`) tự khôi phục nếu ngừng ghi dữ liệu mới, nên không cần khởi động lại GNOME Shell chỉ để xử lý lỗi popup.
+Nếu popup bị đơ, chọn **Restart Quota Pulse** trong menu khay. Xem thêm [packaging/README.md](packaging/README.md) và [ghi chú phát hành 0.1.7](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.7). Dịch vụ nền (`quota-pulse.service`) tự khôi phục nếu ngừng ghi dữ liệu mới, nên không cần khởi động lại GNOME Shell chỉ để xử lý lỗi popup.
 
 ---
 

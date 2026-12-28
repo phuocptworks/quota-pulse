@@ -38,7 +38,7 @@ Mẫu mới báo lỗi riêng của provider vẫn là một lần ghi thành c�
 Dùng `python3 tests/package_update.py` với đường dẫn gói mới. Có thể truyền thêm các gói cũ để đối chiếu những thành phần thay đổi khi nâng cấp. Bài thử tray cần `xvfb`, `xdotool`, `python3-dbus` và một session D-Bus riêng. Nó chạy popup thật nhưng mô phỏng lệnh điều khiển dịch vụ và GNOME.
 
 ```bash
-deb=target/package/quota-pulse_0.1.6_amd64.deb
+deb=target/package/quota-pulse_0.1.7_amd64.deb
 cargo test --locked --no-default-features
 node tests/model.mjs
 python3 tests/package_update.py "$deb"
@@ -54,7 +54,7 @@ systemd-analyze --user verify packaging/quota-pulse*.service
 
 `deb.sh` tạo liên kết cứng `/usr/lib/quota-pulse/agent-hook-v1` tới binary. Khi người dùng bật **Ưu tiên quota dư**, app ghi vào cấu hình Claude Code, Codex hoặc Antigravity một dòng `/bin/sh` chỉ chạy helper này khi nó thực thi được. Không ghi `/usr/bin/quota-pulse --hook` vì bản cũ sẽ mở popup khi gặp đối số lạ. Hạ cấp hoặc gỡ gói làm helper biến mất, mục còn sót trong cấu hình không làm gì. Gói không sửa cấu hình của agent khi cài hay gỡ. Đổi định dạng lệnh theo cách bản cũ không hiểu được thì thêm đường dẫn `agent-hook-v2`.
 
-### Phụ thuộc 0.1.6
+### Phụ thuộc 0.1.7
 
 Lượt đọc quota Antigravity dùng `bubblewrap` để che cấu hình MCP và plugin, cần quyền tạo namespace Linux. Không có đường chạy CLI ngoài môi trường cô lập khi bước này thất bại.
 

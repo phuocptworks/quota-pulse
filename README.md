@@ -28,22 +28,20 @@ It tracks **Codex**, **Claude**, and **Antigravity** right next to your Dock so 
 
 ## Installation on Ubuntu 24.04 amd64 (GNOME 46)
 
-> The `main` branch and this guide describe **0.1.7**, which is still a release candidate. The latest published package is **0.1.6**, so some features and screenshots here are newer than the download below. See [what is new in 0.1.7](docs/releases/v0.1.7.md).
+[Quota Pulse 0.1.7](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.7) brings a new Overview, three layouts for left and right Docks, weekly quota history, a quiet schedule for each weekday and an optional hook that tells your agents which AI has quota to spare.
 
-[Quota Pulse 0.1.6](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.6) isolates Antigravity quota reads from your MCP and plugin configuration, adds the `bubblewrap` dependency, recovers faster after Internet outages, and handles HTTP 429 and account verification more clearly.
-
-Download [quota-pulse_0.1.6_amd64.deb](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.6/quota-pulse_0.1.6_amd64.deb) and [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.6/SHA256SUMS.txt) into the same empty folder. Open a terminal there and follow the instructions below for your installation. If the SHA256 check fails, the installation stops. Download both files again before retrying.
+Download [quota-pulse_0.1.7_amd64.deb](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.7/quota-pulse_0.1.7_amd64.deb) and [SHA256SUMS.txt](https://github.com/phuocptworks/quota-pulse/releases/download/v0.1.7/SHA256SUMS.txt) into the same empty folder. Open a terminal there and follow the instructions below for your installation. If the SHA256 check fails, the installation stops. Download both files again before retrying.
 
 ### Upgrading from any earlier version or installing for the first time
 
 1. Verify the package, install it, and check your GNOME session type.
 
    ```bash
-   sha256sum -c SHA256SUMS.txt && sudo apt install ./quota-pulse_0.1.6_amd64.deb
+   sha256sum -c SHA256SUMS.txt && sudo apt install ./quota-pulse_0.1.7_amd64.deb
    echo "$XDG_SESSION_TYPE"
    ```
 
-2. The `.deb` includes the Quota Pulse GNOME extension. To load it, follow the instructions for your session. You can skip reloading GNOME Shell when upgrading from 0.1.5.
+2. The `.deb` includes the Quota Pulse GNOME extension. To load it, follow the instructions for your session. Reload once when upgrading from any earlier version, because 0.1.7 updates the widget.
    - **`wayland`** — Save your work, then log out and back in when convenient. You can use the Quota Pulse popup in the meantime.
    - **`x11`** — Press `Alt+F2`, type `r`, and press `Enter`.
 
@@ -54,7 +52,7 @@ Download [quota-pulse_0.1.6_amd64.deb](https://github.com/phuocptworks/quota-pul
 
 ### Upgrading from 0.1.0 through 0.1.3
 
-- **Installed from a `.deb` package** — Follow steps 1 and 2 under [Installation on Ubuntu 24.04 amd64 (GNOME 46)](#installation-on-ubuntu-2404-amd64-gnome-46). Your settings are preserved. Reload GNOME Shell only for a first installation or an upgrade from 0.1.4 or older; an upgrade from 0.1.5 can skip it.
+- **Installed from a `.deb` package** — Follow steps 1 and 2 under [Installation on Ubuntu 24.04 amd64 (GNOME 46)](#installation-on-ubuntu-2404-amd64-gnome-46). Your settings are preserved. Reload GNOME Shell once after installing.
 - **Built 0.1.0 manually under `~/.local/`** — Remove the old manual installation first so it does not override the package files under `/usr/`.
 
   ```bash
@@ -79,7 +77,7 @@ systemctl --user is-active quota-pulse.service
 
 The extension should report `ACTIVE` and the service should return `active`.
 
-If the popup freezes, click **Restart Quota Pulse** in the tray menu. More details are in [packaging/README.md](packaging/README.md) and [the 0.1.6 release notes](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.6). The background service (`quota-pulse.service`) recovers on its own if it stops writing new snapshots, so avoid force-restarting GNOME Shell just to fix the popup.
+If the popup freezes, click **Restart Quota Pulse** in the tray menu. More details are in [packaging/README.md](packaging/README.md) and [the 0.1.7 release notes](https://github.com/phuocptworks/quota-pulse/releases/tag/v0.1.7). The background service (`quota-pulse.service`) recovers on its own if it stops writing new snapshots, so avoid force-restarting GNOME Shell just to fix the popup.
 
 ---
 
